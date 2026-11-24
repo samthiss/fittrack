@@ -26,6 +26,14 @@ function activityLabel(activity, activityTypes) {
   return activityTypes?.find((a) => a.type === activity.type)?.label || activity.type;
 }
 const PACE_OPTIONS = [500, 750, 1000];
+// La prise de masse ne se règle pas comme la sèche : un surplus de 500 kcal fait surtout du gras.
+// Un petit excédent, réglé au pas de 25 entre 50 et 250 kcal par jour, suffit à construire du
+// muscle sans en prendre plus que nécessaire.
+const GAIN_MIN = 50;
+const GAIN_MAX = 250;
+const GAIN_STEP = 25;
+const GAIN_DEFAULT = 150;
+const clampGain = (v) => Math.min(GAIN_MAX, Math.max(GAIN_MIN, Math.round(v / GAIN_STEP) * GAIN_STEP));
 const WATER_ML_PRESETS = [250, 500, 700, 1000];
 const WATER_GOAL_PRESETS = [3000, 4000];
 const MACRO_PRESETS = [
@@ -323,11 +331,19 @@ export default function Settings({
   useEffect(() => {
     if (profile) {
       setGoalType(profile.goal);
-      if (profile.goal_kcal) setPace(profile.goal_kcal);
+      if (profile.goal_kcal) setPace(profile.goal === 'gain' ? clampGain(profile.goal_kcal) : profile.goal_kcal);
       setAutoTarget(profile.manual_target_kcal == null);
       setManualKcal(profile.manual_target_kcal ?? '');
     }
   }, [profile]);
+
+  // Les deux réglages n'ont pas la même échelle : passer de la sèche à la prise de masse repart
+  // d'un surplus raisonnable plutôt que d'un excédent de 750 kcal.
+  function selectGoalType(g) {
+    setGoalType(g);
+    if (g === 'gain' && (pace < GAIN_MIN || pace > GAIN_MAX)) setPace(GAIN_DEFAULT);
+    if (g === 'lose' && !PACE_OPTIONS.includes(pace)) setPace(750);
+  }
 
   async function handleSaveGoalScreen() {
     if (savingGoal) return;
@@ -335,7 +351,7 @@ export default function Settings({
     try {
       await onSaveProfile({
         goal: goalType,
-        goal_kcal: pace,
+        goal_kcal: goalType === 'gain' ? clampGain(pace) : pace,
         manual_target_kcal: autoTarget ? null : Number(manualKcal) || 0,
       });
       setScreen('home');
@@ -844,13 +860,45 @@ export default function Settings({
         <h4 className="section-label" style={{ marginTop: 0 }}>{t('settings.goalType')}</h4>
         <div className="type-list-row">
           {GOAL_KEYS.map((g) => (
-            <button key={g} type="button" className={goalType === g ? 'type-pill active' : 'type-pill'} onClick={() => setGoalType(g)}>
+            <button key={g} type="button" className={goalType === g ? 'type-pill active' : 'type-pill'} onClick={() => selectGoalType(g)}>
               {t(`settings.goalType.${g}`)}
             </button>
           ))}
         </div>
 
-        {goalType !== 'maintain' && (
+        {goalType === 'gain' && (
+          <>
+            <h4 className="section-label">{t('settings.surplus')}</h4>
+            <div className="settings-goal-card">
+              <div className="qty-stepper-row">
+                <button
+                  type="button"
+                  className="weight-minus-btn"
+                  onClick={() => setPace((v) => clampGain(v - GAIN_STEP))}
+                  disabled={pace <= GAIN_MIN}
+                  aria-label="-25 kcal"
+                >
+                  <Icon name="minus" size={18} />
+                </button>
+                <div className="qty-stepper-value">
+                  <span className="weight-value">+{pace}</span> <span className="rate">kcal / {t('settings.perDay')}</span>
+                </div>
+                <button
+                  type="button"
+                  className="weight-plus-btn qty-stepper-plus"
+                  onClick={() => setPace((v) => clampGain(v + GAIN_STEP))}
+                  disabled={pace >= GAIN_MAX}
+                  aria-label="+25 kcal"
+                >
+                  <Icon name="plus" size={18} />
+                </button>
+              </div>
+              <p className="hint" style={{ marginTop: 10, marginBottom: 0 }}>{t('settings.surplusHint')}</p>
+            </div>
+          </>
+        )}
+
+        {goalType === 'lose' && (
           <>
             <h4 className="section-label">{t('settings.pace')}</h4>
             <div className="settings-goal-card">

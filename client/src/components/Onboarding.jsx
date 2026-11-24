@@ -107,7 +107,8 @@ export default function Onboarding({ onDone }) {
         bmr,
         bmr_method: 'mifflin',
         goal: goalType,
-        goal_kcal: 500,
+        // Une prise de masse part d'un petit surplus, pas de l'écart d'une sèche.
+        goal_kcal: goalType === 'gain' ? 150 : 500,
         sex,
         birthdate,
         height_cm: Number(heightCm),
