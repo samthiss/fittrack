@@ -569,6 +569,7 @@ function computeEnergyBalance(userId, date, summary) {
     expenditure: summary.tdee,
     consumed,
     targetIntake: summary.targetIntake,
+    goal: summary.profile.goal,
     mealKeys: allMeals,
     loggedMealKeys: [...loggedMeals],
   });

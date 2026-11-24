@@ -98,10 +98,12 @@ export default function HomeDashboard({
   const supplementPct =
     supplements?.dueCount > 0 ? Math.round((supplements.takenCount / supplements.dueCount) * 100) : 0;
   const { targetIntake, consumedKcal, remainingKcal, burnedKcal, macros, meals, tdee, energyBalance } = dashboard;
-  // Two states worth shouting about: the day's intake is spent, and the balance has tipped into
-  // a surplus. Both turn their card red and pulsing rather than hiding in a sign change.
+  // Two states worth shouting about: the day's intake is spent, and the balance has tipped the
+  // wrong way for the goal. Both turn their card red and pulsing rather than hiding in a sign
+  // change. "The wrong way" depends on the goal — en prise de masse, le surplus est le but, c'est
+  // le déficit qui mérite l'alerte — d'où `onTrack`, que le serveur calcule.
   const overTarget = remainingKcal < 0;
-  const surplus = energyBalance ? energyBalance.balance < 0 : false;
+  const offTrack = energyBalance ? !(energyBalance.onTrack ?? energyBalance.balance >= 0) : false;
 
   return (
     <div>
@@ -149,9 +151,15 @@ export default function HomeDashboard({
               </div>
             </div>
             {energyBalance && (
-              <div className={`card tdee-total-card tdee-summary-item${surplus ? ' cp-alert' : ''}`}>
+              <div className={`card tdee-total-card tdee-summary-item${offTrack ? ' cp-alert' : ''}`}>
                 <span className="tdee-total-label">
-                  {surplus ? t('home.surplusAlert') : energyBalance.forecast ? t('balance.forecast') : t('balance.gap')}
+                  {offTrack
+                    ? energyBalance.wantsSurplus
+                      ? t('home.deficitAlert')
+                      : t('home.surplusAlert')
+                    : energyBalance.forecast
+                      ? t('balance.forecast')
+                      : t('balance.gap')}
                 </span>
                 <div className="tdee-total-line">
                   <b className="tdee-total-value">

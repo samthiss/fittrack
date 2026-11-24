@@ -87,6 +87,52 @@ test('a logged meal the profile no longer has does not count toward completion',
   assert.equal(b.forecast, true);
 });
 
+test('en prise de masse, le surplus est le but : la journée va dans le bon sens', () => {
+  const b = computeEnergyBalance({
+    expenditure: 2400,
+    consumed: 2900,
+    targetIntake: 2650,
+    goal: 'gain',
+    mealKeys: MEALS,
+    loggedMealKeys: MEALS,
+  });
+  assert.equal(b.balance, -500); // le signe dit toujours « surplus »
+  assert.equal(b.wantsSurplus, true);
+  assert.equal(b.onTrack, true); // ... mais ce n'est plus un écart à signaler
+});
+
+test('en prise de masse, c’est le déficit qui sort du plan', () => {
+  const b = computeEnergyBalance({
+    expenditure: 2900,
+    consumed: 2400,
+    targetIntake: 2650,
+    goal: 'gain',
+    mealKeys: MEALS,
+    loggedMealKeys: MEALS,
+  });
+  assert.equal(b.balance, 500);
+  assert.equal(b.onTrack, false);
+});
+
+test('en perte de poids, le déficit reste le but et le surplus l’alerte', () => {
+  const commun = { expenditure: 2400, targetIntake: 2045, goal: 'lose', mealKeys: MEALS, loggedMealKeys: MEALS };
+  assert.equal(computeEnergyBalance({ ...commun, consumed: 1900 }).onTrack, true);
+  assert.equal(computeEnergyBalance({ ...commun, consumed: 1900 }).wantsSurplus, false);
+  assert.equal(computeEnergyBalance({ ...commun, consumed: 2900 }).onTrack, false);
+});
+
+test('sans objectif précisé, le maintien se lit comme la perte de poids', () => {
+  const b = computeEnergyBalance({
+    expenditure: 2400,
+    consumed: 2900,
+    targetIntake: 2400,
+    mealKeys: MEALS,
+    loggedMealKeys: MEALS,
+  });
+  assert.equal(b.goal, 'maintain');
+  assert.equal(b.onTrack, false);
+});
+
 test('no meals configured means nothing to wait for', () => {
   const b = computeEnergyBalance({ expenditure: 2400, consumed: 1800, targetIntake: 2045, mealKeys: [] });
   assert.equal(b.forecast, false);

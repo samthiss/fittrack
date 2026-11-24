@@ -11,9 +11,10 @@ export default function EnergyBalance({ balance }) {
   const { t } = useLanguage();
   if (!balance) return null;
 
-  const { expenditure, eaten, balance: gap, forecast, mealsLogged, mealsTotal } = balance;
-  // Positive gap = burned more than eaten. Colour follows the meaning, not the sign: a deficit is
-  // the goal when cutting, so it gets the accent rather than a warning.
+  const { expenditure, eaten, balance: gap, forecast, mealsLogged, mealsTotal, onTrack } = balance;
+  // Positive gap = burned more than eaten. The word follows the sign, the colour follows the goal:
+  // un déficit est le but en perte de poids, un surplus l'est en prise de masse. C'est le serveur
+  // qui tranche (`onTrack`), puisque lui seul connaît l'objectif du profil.
   const isDeficit = gap >= 0;
   const widest = Math.max(expenditure, eaten, 1);
   // A negative eaten/expenditure (e.g. a target intake below zero) would otherwise produce a
@@ -55,7 +56,7 @@ export default function EnergyBalance({ balance }) {
 
       <div className="balance-total">
         <span className="balance-label">{t('balance.gap')}</span>
-        <b className={isDeficit ? 'balance-gap deficit' : 'balance-gap surplus'}>
+        <b className={(onTrack ?? isDeficit) ? 'balance-gap on-track' : 'balance-gap off-track'}>
           {isDeficit ? '−' : '+'}
           {Math.abs(gap)} kcal
         </b>
