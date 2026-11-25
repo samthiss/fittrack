@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BrowserMultiFormatReader, BarcodeFormat } from '@zxing/browser';
 import { DecodeHintType } from '@zxing/library';
 import { useLanguage } from '../i18n/LanguageContext';
+import Icon from './Icon';
 
 // Retail products use these 1D formats — narrowing to them (vs. the full QR/PDF417/DataMatrix/
 // Aztec/MaxiCode set the reader tries by default) skips wasted decode attempts on every frame.
@@ -16,7 +17,7 @@ const HINTS = new Map([
   ],
 ]);
 
-export default function BarcodeScanner({ onDetected, onClose }) {
+export default function BarcodeScanner({ onDetected, onClose, status }) {
   const { t } = useLanguage();
   const videoRef = useRef(null);
   const [error, setError] = useState(null);
@@ -56,24 +57,27 @@ export default function BarcodeScanner({ onDetected, onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Plein écran, comme l'appareil photo : dans une fenêtre, la vidéo tenait dans un bandeau de
+  // quelques centimètres, trop petit pour viser un code-barre au pouce.
   return (
     <div className="scanner">
-      <div className="scanner-video-wrap">
-        <video ref={videoRef} className="scanner-video" muted playsInline />
+      <video ref={videoRef} className="scanner-video" muted playsInline />
+      <div className="scanner-header">
+        <button type="button" className="camera-capture-icon-btn" onClick={onClose} aria-label={t('barcode.close')}>
+          <Icon name="x" size={22} color="#fff" />
+        </button>
+      </div>
+      <div className="scanner-frame-wrap">
         {/* Scanning stays fast (see HINTS above) by only reading horizontal barcodes — this
             guide is the trade-off's other half: instead of the decoder trying every angle,
             it asks the user to align the barcode instead. */}
         <div className="scanner-guide">
           <div className="scanner-guide-line" />
         </div>
+        <p className="camera-capture-hint">{t('barcode.guideHint')}</p>
+        {error && <p className="camera-capture-hint scanner-error">{error}</p>}
+        {status && <p className={status.error ? 'camera-capture-hint scanner-error' : 'camera-capture-hint'}>{status.text}</p>}
       </div>
-      <p className="hint" style={{ textAlign: 'center', marginTop: -4 }}>
-        {t('barcode.guideHint')}
-      </p>
-      {error && <p className="hint error">{error}</p>}
-      <button type="button" className="btn-ghost" onClick={onClose}>
-        {t('barcode.close')}
-      </button>
     </div>
   );
 }

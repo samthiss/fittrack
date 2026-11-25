@@ -886,20 +886,7 @@ export default function AddFoodToMeal({
       )}
 
       {activeTool === 'barcode' && (
-        <div className="modal-overlay" onClick={() => setActiveTool(null)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="meal-detail-header" style={{ marginBottom: 4 }}>
-              <button type="button" className="meal-detail-back-btn" onClick={() => setActiveTool(null)} aria-label={t('meal.close')}>
-                <Icon name="x" size={20} />
-              </button>
-              <div className="meal-detail-heading">
-                <div className="meal-detail-title" style={{ fontSize: 21 }}>{t('addFood.toolBarcode')}</div>
-              </div>
-            </div>
-            <BarcodeScanner onDetected={handleBarcodeDetected} onClose={() => setActiveTool(null)} />
-            {scanStatus && <p className={scanStatus.error ? 'hint error' : 'hint'}>{scanStatus.text}</p>}
-          </div>
-        </div>
+        <BarcodeScanner onDetected={handleBarcodeDetected} onClose={() => setActiveTool(null)} status={scanStatus} />
       )}
 
       {activeTool === 'manual' && (
