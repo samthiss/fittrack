@@ -21,6 +21,9 @@ export default function BarcodeScanner({ onDetected, onClose, status }) {
   const { t } = useLanguage();
   const videoRef = useRef(null);
   const [error, setError] = useState(null);
+  // Tant que la caméra n'a pas rendu sa première image, iOS montre la vidéo à sa taille brute au
+  // milieu de l'écran avant de l'étirer. Elle reste donc invisible jusqu'à ce qu'elle tourne.
+  const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
     const reader = new BrowserMultiFormatReader(HINTS);
@@ -61,7 +64,13 @@ export default function BarcodeScanner({ onDetected, onClose, status }) {
   // quelques centimètres, trop petit pour viser un code-barre au pouce.
   return (
     <div className="scanner">
-      <video ref={videoRef} className="scanner-video" muted playsInline />
+      <video
+        ref={videoRef}
+        className={playing ? 'scanner-video playing' : 'scanner-video'}
+        muted
+        playsInline
+        onPlaying={() => setPlaying(true)}
+      />
       <div className="scanner-header">
         <button type="button" className="camera-capture-icon-btn" onClick={onClose} aria-label={t('barcode.close')}>
           <Icon name="x" size={22} color="#fff" />
