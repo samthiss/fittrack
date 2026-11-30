@@ -390,6 +390,9 @@ export default function AddFoodToMeal({
       await onAddEntry(viewingItem.type, viewingItem.id, qty, viewingItem.type === 'food' ? modalUnit : recipeUnit, adjustments);
       await syncRecurring(viewingItem.type, viewingItem.id, qty, modalRecurring);
       setViewingItem(null);
+      // L'aliment est ajouté : la recherche qui l'a trouvé n'a plus d'objet. Vide, la barre est
+      // prête pour le suivant — ou pour fermer sans avoir à l'effacer.
+      setSearch('');
       // Adding a recipe used to push straight on into its ingredient list, so a specific
       // ingredient could be trimmed before the add was really "done". It read as the app asking
       // for the quantity twice — that screen opens with the same stepper — so the add now
@@ -566,6 +569,7 @@ export default function AddFoodToMeal({
       const food = await onCreateFood(scanResult);
       await onAddEntry('food', food.id, qty);
       setScanResult(null);
+      setSearch('');
       setScanQty('100');
       setEditingResult(false);
     } finally {
