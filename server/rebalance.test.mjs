@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { rebalanceDebt, rebalancedSurplus } from './rebalance.js';
+
+test('un restaurant à +1000 au lieu de +200 laisse 800 kcal à absorber', () => {
+  assert.equal(rebalanceDebt([{ over: 800 }]), 800);
+});
+
+test('chaque jour en maintien absorbe le surplus prévu, puis le surplus reprend', () => {
+  // Surplus de 200 : quatre jours en maintien (over = −200) effacent les 800.
+  const days = [{ over: 800 }];
+  assert.equal(rebalancedSurplus(200, rebalanceDebt(days)), 0);
+  days.push({ over: -200 }, { over: -200 }, { over: -200 });
+  assert.equal(rebalanceDebt(days), 200);
+  assert.equal(rebalancedSurplus(200, rebalanceDebt(days)), 0);
+  days.push({ over: -200 });
+  assert.equal(rebalanceDebt(days), 0);
+  assert.equal(rebalancedSurplus(200, rebalanceDebt(days)), 200);
+});
+
+test('un reste plus petit que le surplus ne retire que ce reste', () => {
+  assert.equal(rebalancedSurplus(200, 50), 150);
+});
+
+test('un petit dépassement ne déclenche rien', () => {
+  assert.equal(rebalanceDebt([{ over: 60 }, { over: 90 }, { over: 40 }]), 0);
+});
+
+test('manger sous la cible ne met rien de côté pour plus tard', () => {
+  // Pas de crédit : un jour à −300 ne permet pas un écart gratuit le lendemain.
+  assert.equal(rebalanceDebt([{ over: -300 }, { over: 400 }]), 400);
+});
+
+test('un nouvel écart pendant le rééquilibrage s\'ajoute à ce qui reste', () => {
+  assert.equal(rebalanceDebt([{ over: 800 }, { over: -200 }, { over: 500 }]), 1100);
+});
+
+test('jamais sous le maintien', () => {
+  assert.equal(rebalancedSurplus(200, 5000), 0);
+});

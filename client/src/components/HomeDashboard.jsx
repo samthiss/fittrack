@@ -97,7 +97,7 @@ export default function HomeDashboard({
   const supplementList = (supplements?.supplements || []).filter((s) => s.dueToday);
   const supplementPct =
     supplements?.dueCount > 0 ? Math.round((supplements.takenCount / supplements.dueCount) * 100) : 0;
-  const { targetIntake, consumedKcal, remainingKcal, burnedKcal, macros, meals, tdee, energyBalance } = dashboard;
+  const { targetIntake, consumedKcal, remainingKcal, burnedKcal, macros, meals, tdee, energyBalance, rebalance } = dashboard;
   // Two states worth shouting about: the day's intake is spent, and the balance has tipped the
   // wrong way for the goal. Both turn their card red and pulsing rather than hiding in a sign
   // change. "The wrong way" depends on the goal — en prise de masse, le surplus est le but, c'est
@@ -171,6 +171,16 @@ export default function HomeDashboard({
               </div>
             )}
           </div>
+          {/* Après un écart en prise de masse, dire pourquoi la cible a baissé — sinon elle a juste
+              l'air fausse. */}
+          {rebalance && rebalance.debt > 0 && (
+            <p className="hint" style={{ marginTop: 8 }}>
+              {t('home.rebalancing')
+                .replace('{today}', rebalance.todaySurplus)
+                .replace('{surplus}', rebalance.surplus)
+                .replace('{debt}', rebalance.debt)}
+            </p>
+          )}
         </>
       )}
 

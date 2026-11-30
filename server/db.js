@@ -903,6 +903,11 @@ if (!profileCols2.includes('target_weight_kg')) {
 if (!profileCols2.includes('resting_hr')) {
   db.exec(`ALTER TABLE profile ADD COLUMN resting_hr REAL`);
 }
+// Prise de masse : après un écart, les jours suivants passent en maintien jusqu'à l'avoir absorbé
+// (voir server/rebalance.js). Désactivé par défaut.
+if (!profileCols2.includes('rebalance_surplus')) {
+  db.exec(`ALTER TABLE profile ADD COLUMN rebalance_surplus INTEGER NOT NULL DEFAULT 0`);
+}
 if (!profileCols2.includes('steps_per_day')) {
   db.exec(`ALTER TABLE profile ADD COLUMN steps_per_day REAL`);
 }

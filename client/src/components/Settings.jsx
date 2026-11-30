@@ -325,6 +325,7 @@ export default function Settings({
   const [goalType, setGoalType] = useState('lose');
   const [pace, setPace] = useState(750);
   const [autoTarget, setAutoTarget] = useState(true);
+  const [rebalance, setRebalance] = useState(false);
   const [manualKcal, setManualKcal] = useState('');
   const [savingGoal, setSavingGoal] = useState(false);
 
@@ -333,6 +334,7 @@ export default function Settings({
       setGoalType(profile.goal);
       if (profile.goal_kcal) setPace(profile.goal === 'gain' ? clampGain(profile.goal_kcal) : profile.goal_kcal);
       setAutoTarget(profile.manual_target_kcal == null);
+      setRebalance(!!profile.rebalance_surplus);
       setManualKcal(profile.manual_target_kcal ?? '');
     }
   }, [profile]);
@@ -353,6 +355,7 @@ export default function Settings({
         goal: goalType,
         goal_kcal: goalType === 'gain' ? clampGain(pace) : pace,
         manual_target_kcal: autoTarget ? null : Number(manualKcal) || 0,
+        rebalance_surplus: rebalance,
       });
       setScreen('home');
     } finally {
@@ -894,6 +897,23 @@ export default function Settings({
                 </button>
               </div>
               <p className="hint" style={{ marginTop: 10, marginBottom: 0 }}>{t('settings.surplusHint')}</p>
+            </div>
+            <div className="settings-goal-card" style={{ marginTop: 10 }}>
+              <div className="settings-list-row" style={{ padding: '2px 0 8px', margin: 0 }} onClick={() => setRebalance((v) => !v)}>
+                <span className="settings-list-label">{t('settings.rebalance')}</span>
+                <button
+                  type="button"
+                  className={rebalance ? 'toggle-switch on' : 'toggle-switch'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setRebalance((v) => !v);
+                  }}
+                  aria-pressed={rebalance}
+                >
+                  <span className="toggle-switch-thumb" />
+                </button>
+              </div>
+              <p className="hint" style={{ margin: 0 }}>{t('settings.rebalanceHint').replace('{kcal}', pace)}</p>
             </div>
           </>
         )}

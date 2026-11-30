@@ -19,6 +19,7 @@ import { computeTdee, computeBmr, neatFromSteps, BMR_METHODS, ageFromBirthdate }
 import { grossKcalPerHour, netKcalPerHour } from './activityMets.js';
 import { bandFor, categoryFor, suggestedGoal, trend as vo2maxTrend } from './vo2maxReference.js';
 import { computeEnergyBalance as energyBalanceFor } from './energyBalance.js';
+import { rebalanceDebt, rebalancedSurplus, REBALANCE_WINDOW_DAYS } from './rebalance.js';
 import webpush from 'web-push';
 import { buildRestDoneMessage, isValidRestSeconds, isWorthSending } from './restTimer.js';
 import { BASE_FOODS, groupOfCategory } from './baseFoods.js';
@@ -501,6 +502,57 @@ function durationFromDistance(userId, type, distanceM) {
 const stepsForDate = db.prepare('SELECT steps FROM step_logs WHERE user_id = ? AND date = ?');
 
 function computeSummary(userId, date, profileOverride) {
+  const summary = computePlainSummary(userId, date, profileOverride);
+  const { profile } = summary;
+  // Le rééquilibrage ne touche qu'une prise de masse en cible automatique : une cible épinglée à
+  // la main est un choix, pas un calcul à corriger.
+  if (!profile.rebalance_surplus || profile.goal !== 'gain' || profile.manual_target_kcal != null) return summary;
+  const surplus = Number(profile.goal_kcal) || 0;
+  const debt = rebalanceDebt(pastDaysOver(userId, date, profileOverride));
+  const todaySurplus = rebalancedSurplus(surplus, debt);
+  return {
+    ...summary,
+    targetIntake: summary.targetIntake - surplus + todaySurplus,
+    rebalance: { debt, surplus, todaySurplus },
+  };
+}
+
+// Les journées complètes des deux dernières semaines, chacune avec ce qu'elle a mangé au-dessus de
+// sa cible prévue — surplus entier compris, sans rééquilibrage, sans quoi chaque jour dépendrait
+// du précédent à l'infini. Une journée incomplète ne dit rien de l'écart : elle est ignorée.
+function pastDaysOver(userId, date, profileOverride) {
+  const days = [];
+  for (let back = REBALANCE_WINDOW_DAYS; back >= 1; back -= 1) {
+    const d = new Date(`${date}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - back);
+    const day = d.toISOString().slice(0, 10);
+    const intake = dayIntake(userId, day);
+    if (!intake.anyLogged) continue;
+    const plain = computePlainSummary(userId, day, profileOverride);
+    const allMeals = mealsFor(plain.profile).map((m) => m.key);
+    if (!allMeals.every((k) => intake.loggedMeals.has(k))) continue;
+    days.push({ over: intake.consumed - plain.targetIntake });
+  }
+  return days;
+}
+
+function dayIntake(userId, date) {
+  const foodKcal = db
+    .prepare('SELECT COALESCE(SUM(kcal), 0) AS kcal FROM food_logs WHERE user_id = ? AND date = ?')
+    .get(userId, date).kcal;
+  const drinkKcal = db
+    .prepare('SELECT COALESCE(SUM(kcal), 0) AS kcal FROM coffee_logs WHERE user_id = ? AND date = ?')
+    .get(userId, date).kcal;
+  const loggedMeals = new Set(
+    db
+      .prepare('SELECT DISTINCT meal FROM food_logs WHERE user_id = ? AND date = ?')
+      .all(userId, date)
+      .map((r) => r.meal)
+  );
+  return { consumed: foodKcal + drinkKcal, loggedMeals, anyLogged: loggedMeals.size > 0 };
+}
+
+function computePlainSummary(userId, date, profileOverride) {
   const base = profileOverride || getProfile(userId);
   // Les pas saisis pour ce jour-là remplacent la moyenne du profil : la NEAT est la part du TDEE
   // qui bouge le plus d'un jour à l'autre, et la lisser sur une moyenne efface justement ce qu'on
@@ -695,7 +747,7 @@ const REP_RANGE_KEYS = ['5-9', '8-12', '10-15', '15-20', 'Max'];
 const MAX_REST_SECONDS = 600;
 
 app.put('/api/profile', (req, res) => {
-  const { bmr, bmr_method, daily_movement_kcal, digestion_kcal, weight_kg, goal, goal_kcal, sex, birthdate, height_cm, body_fat_pct, manual_target_kcal, target_weight_kg, steps_per_day, protein_pct, carbs_pct, meal_shares, extra_snacks, default_water_ml, water_goal_ml, rest_by_reps, reminder_morning_at, reminder_evening_at, reminder_timezone, reminder_repeat, resting_hr } = req.body;
+  const { bmr, bmr_method, daily_movement_kcal, digestion_kcal, weight_kg, goal, goal_kcal, sex, birthdate, height_cm, body_fat_pct, manual_target_kcal, target_weight_kg, steps_per_day, protein_pct, carbs_pct, meal_shares, extra_snacks, default_water_ml, water_goal_ml, rest_by_reps, reminder_morning_at, reminder_evening_at, reminder_timezone, reminder_repeat, resting_hr, rebalance_surplus } = req.body;
 
   if (goal !== undefined && !GOALS.includes(goal)) {
     return res.status(400).json({ error: 'goal invalide' });
@@ -763,6 +815,7 @@ app.put('/api/profile', (req, res) => {
     height_cm: height_cm !== undefined ? height_cm : current.height_cm,
     body_fat_pct: body_fat_pct !== undefined ? body_fat_pct : current.body_fat_pct,
     resting_hr: resting_hr !== undefined ? (resting_hr === null ? null : Number(resting_hr)) : current.resting_hr,
+    rebalance_surplus: rebalance_surplus !== undefined ? (rebalance_surplus ? 1 : 0) : current.rebalance_surplus || 0,
     manual_target_kcal: manual_target_kcal !== undefined ? manual_target_kcal : current.manual_target_kcal,
     target_weight_kg: target_weight_kg !== undefined ? target_weight_kg : current.target_weight_kg,
     steps_per_day: steps_per_day !== undefined ? steps_per_day : current.steps_per_day,
@@ -788,7 +841,7 @@ app.put('/api/profile', (req, res) => {
      sex = ?, birthdate = ?, height_cm = ?, body_fat_pct = ?, manual_target_kcal = ?, target_weight_kg = ?, steps_per_day = ?,
      protein_pct = ?, carbs_pct = ?, meal_shares = ?, extra_snacks = ?, default_water_ml = ?, water_goal_ml = ?,
      reminder_morning_at = ?, reminder_evening_at = ?, reminder_timezone = ?, reminder_repeat = ?,
-     rest_by_reps = ?, resting_hr = ?
+     rest_by_reps = ?, resting_hr = ?, rebalance_surplus = ?
      WHERE user_id = ?`
   ).run(
     next.bmr,
@@ -817,6 +870,7 @@ app.put('/api/profile', (req, res) => {
     next.reminder_repeat,
     next.rest_by_reps,
     next.resting_hr,
+    next.rebalance_surplus,
     req.userId
   );
 
@@ -3291,6 +3345,9 @@ app.get('/api/dashboard', (req, res) => {
   res.json({
     date,
     targetIntake: summary.targetIntake,
+    // Présent seulement quand le rééquilibrage est actif : ce qui reste d'un écart, et le surplus
+    // du jour qui en découle.
+    rebalance: summary.rebalance || null,
     consumedKcal: consumed.kcal,
     remainingKcal: summary.targetIntake - consumed.kcal,
     burnedKcal: summary.activitiesKcal,
