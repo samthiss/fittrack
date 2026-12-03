@@ -908,6 +908,14 @@ if (!profileCols2.includes('resting_hr')) {
 if (!profileCols2.includes('rebalance_surplus')) {
   db.exec(`ALTER TABLE profile ADD COLUMN rebalance_surplus INTEGER NOT NULL DEFAULT 0`);
 }
+// Protéines et lipides en grammes fixes, les glucides prenant le reste (voir server/macros.js).
+// NULL garde la répartition en pourcentages de protein_pct / carbs_pct.
+if (!profileCols2.includes('protein_g')) {
+  db.exec(`ALTER TABLE profile ADD COLUMN protein_g REAL`);
+}
+if (!profileCols2.includes('fat_g')) {
+  db.exec(`ALTER TABLE profile ADD COLUMN fat_g REAL`);
+}
 if (!profileCols2.includes('steps_per_day')) {
   db.exec(`ALTER TABLE profile ADD COLUMN steps_per_day REAL`);
 }

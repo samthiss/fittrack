@@ -36,11 +36,6 @@ const GAIN_DEFAULT = 150;
 const clampGain = (v) => Math.min(GAIN_MAX, Math.max(GAIN_MIN, Math.round(v / GAIN_STEP) * GAIN_STEP));
 const WATER_ML_PRESETS = [250, 500, 700, 1000];
 const WATER_GOAL_PRESETS = [3000, 4000];
-const MACRO_PRESETS = [
-  { key: 'balanced', protein: 30, carbs: 35 },
-  { key: 'highProtein', protein: 40, carbs: 30 },
-  { key: 'lowCarb', protein: 35, carbs: 15 },
-];
 const SEX_KEYS = ['male', 'female', 'other'];
 const MEAL_ICONS = { breakfast: 'sunrise', lunch: 'utensils', dinner: 'moon' };
 const SNACK_TIMES = ['morning', 'afternoon', 'evening'];
@@ -160,6 +155,9 @@ export default function Settings({
   const [bodyFatPct, setBodyFatPct] = useState('');
   const [proteinPct, setProteinPct] = useState(30);
   const [carbsPct, setCarbsPct] = useState(35);
+  // Protéines et lipides en grammes : les glucides prennent le reste de la cible (server/macros.js).
+  const [proteinG, setProteinG] = useState('');
+  const [fatG, setFatG] = useState('');
   const [savingMacros, setSavingMacros] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -178,6 +176,8 @@ export default function Settings({
       setTargetWeightKg(profile.target_weight_kg ?? '');
       setBodyFatPct(profile.body_fat_pct ?? '');
       setProteinPct(profile.protein_pct ?? 30);
+      setProteinG(profile.protein_g ?? '');
+      setFatG(profile.fat_g ?? '');
       setCarbsPct(profile.carbs_pct ?? 35);
     }
   }, [profile]);
@@ -195,7 +195,12 @@ export default function Settings({
   async function saveMacros() {
     setSavingMacros(true);
     try {
-      await onSaveProfile({ protein_pct: proteinPct, carbs_pct: carbsPct });
+      // Sans saisie, ce sont les grammes de l'ancienne répartition qui s'enregistrent : appuyer sur
+      // Enregistrer sans rien toucher fige les chiffres affichés, il ne les remet pas à zéro.
+      await onSaveProfile({
+        protein_g: proteinG !== '' ? Number(proteinG) : Math.round((targetIntake * proteinPct) / 100 / 4),
+        fat_g: fatG !== '' ? Number(fatG) : Math.round((targetIntake * fatPct) / 100 / 9),
+      });
       setScreen('home');
     } finally {
       setSavingMacros(false);
@@ -1164,62 +1169,61 @@ export default function Settings({
     );
   }
 
-  // --- Macros screen (same preset+breakdown UI as onboarding's "Ajuster les macros") ---
+  // --- Macros screen ---
+  // Protéines et lipides se règlent en grammes et ne bougent plus ; les glucides prennent ce qui
+  // reste de la cible. Un jour de grosse séance, seuls les glucides montent.
   if (screen === 'macros') {
+    // Sans grammes enregistrés, l'écran part de ce que donnait l'ancienne répartition en %, pour
+    // qu'on ajuste à partir de ses chiffres actuels plutôt que de cases vides.
+    const proteinValue = proteinG !== '' ? Number(proteinG) || 0 : Math.round((targetIntake * proteinPct) / 100 / 4);
+    const fatValue = fatG !== '' ? Number(fatG) || 0 : Math.round((targetIntake * fatPct) / 100 / 9);
+    const carbsKcal = targetIntake - proteinValue * 4 - fatValue * 9;
+    const carbsG = Math.max(0, Math.round(carbsKcal / 4));
+    const fits = carbsKcal >= 0;
+    const rows = [
+      { key: 'protein', label: t('nutrient.protein'), color: 'var(--macro-protein)', input: proteinG !== '' ? proteinG : proteinValue, kcal: proteinValue * 4, onChange: setProteinG },
+      { key: 'fat', label: t('nutrient.fat'), color: 'var(--macro-fat)', input: fatG !== '' ? fatG : fatValue, kcal: fatValue * 9, onChange: setFatG },
+      { key: 'carbs', label: t('nutrient.carbs'), color: 'var(--macro-carb)', kcal: Math.max(0, carbsKcal) },
+    ];
     return (
       <div>
         <SubHeader title={t('settings.macros')} onBack={() => setScreen('home')} t={t} />
 
-        <p className="hint">{t('onboarding.goalKcal').replace('{kcal}', Math.round(targetIntake))}</p>
+        <p className="hint">{t('settings.macrosGramsHint')}</p>
 
-        <div className="filter-pill-row" style={{ marginTop: 0 }}>
-          {MACRO_PRESETS.map((p) => (
-            <button
-              key={p.key}
-              type="button"
-              className={proteinPct === p.protein && carbsPct === p.carbs ? 'filter-pill active' : 'filter-pill'}
-              onClick={() => {
-                setProteinPct(p.protein);
-                setCarbsPct(p.carbs);
-              }}
-            >
-              {t(`onboarding.macroPreset.${p.key}`)}
-            </button>
-          ))}
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 16 }}>
-          {[
-            { key: 'protein', label: t('nutrient.protein'), color: 'var(--macro-protein)', pct: proteinPct, grams: Math.round((targetIntake * proteinPct) / 100 / 4), onChange: setProteinPct },
-            { key: 'carbs', label: t('nutrient.carbs'), color: 'var(--macro-carb)', pct: carbsPct, grams: Math.round((targetIntake * carbsPct) / 100 / 4), onChange: setCarbsPct },
-            { key: 'fat', label: t('nutrient.fat'), color: 'var(--macro-fat)', pct: fatPct, grams: Math.round((targetIntake * fatPct) / 100 / 9) },
-          ].map((m) => (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 12 }}>
+          {rows.map((m) => (
             <div key={m.key}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 14.5, fontWeight: 600 }}>
                   <i style={{ width: 10, height: 10, borderRadius: 3, background: m.color, display: 'inline-block' }} />
                   {m.label}
                 </span>
                 <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-                  <b style={{ color: 'var(--text-primary)' }}>{m.grams} g</b> · {Math.round(m.pct)}%
+                  {Math.round(m.kcal)} kcal{targetIntake > 0 ? ` · ${Math.round((m.kcal / targetIntake) * 100)}%` : ''}
                 </span>
               </div>
-              {m.onChange ? (
-                <input
-                  type="range"
-                  className="gauge-slider"
-                  min="0"
-                  max="100"
-                  step="5"
-                  value={m.pct}
-                  onChange={(e) => m.onChange(Number(e.target.value))}
-                  style={{ background: `linear-gradient(to right, ${m.color} ${Math.min(100, m.pct)}%, var(--ink-700, var(--border-subtle)) ${Math.min(100, m.pct)}%)` }}
-                />
-              ) : (
-                <div style={{ position: 'relative', height: 8, borderRadius: 5, background: 'var(--ink-700, var(--border-subtle))' }}>
-                  <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${Math.min(100, m.pct)}%`, borderRadius: 5, background: m.color }} />
-                </div>
-              )}
+              <div className="search-input-row" style={{ marginTop: 0 }}>
+                {m.onChange ? (
+                  <input
+                    type="number"
+                    min="0"
+                    max="600"
+                    step="1"
+                    inputMode="numeric"
+                    className="search-input"
+                    value={m.input}
+                    onChange={(e) => m.onChange(e.target.value)}
+                  />
+                ) : (
+                  // Les glucides ne se saisissent pas : ils sont le reste, et se recalculent à
+                  // chaque frappe au-dessus.
+                  <span className="search-input" style={{ display: 'flex', alignItems: 'center', fontWeight: 700 }}>
+                    {carbsG}
+                  </span>
+                )}
+                <span className="unit">g</span>
+              </div>
             </div>
           ))}
         </div>
@@ -1242,9 +1246,9 @@ export default function Settings({
               {Math.round(targetIntake)} <span style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 400 }}>kcal</span>
             </div>
           </div>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: proteinPct + carbsPct <= 100 ? 'var(--success)' : 'var(--danger)' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, fontWeight: 700, color: fits ? 'var(--success)' : 'var(--danger)' }}>
             <Icon name="circle-check" size={16} />
-            {Math.round(proteinPct + carbsPct + fatPct)}%
+            {fits ? t('settings.macrosFit') : t('settings.macrosTooMuch')}
           </span>
         </div>
 

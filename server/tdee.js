@@ -1,3 +1,4 @@
+import { usesGrams, macroPercents } from './macros.js';
 // TDEE = BMR + NEAT + TEF + EAT.
 //
 // Everything here is derived from data the app already holds (profile measurements, the steps/day
@@ -109,10 +110,10 @@ export function neatFromSteps(stepsPerDay, profile = {}) {
 const TEF_BY_MACRO = { protein: 0.25, carbs: 0.08, fat: 0.02 };
 const DEFAULT_MACRO_SPLIT = { protein: 30, carbs: 35, fat: 35 };
 
-export function tefFactor(profile) {
-  const proteinPct = profile.protein_pct ?? DEFAULT_MACRO_SPLIT.protein;
-  const carbsPct = profile.carbs_pct ?? DEFAULT_MACRO_SPLIT.carbs;
-  const fatPct = Math.max(0, 100 - proteinPct - carbsPct);
+export function tefFactor(profile, percents = null) {
+  const proteinPct = percents?.protein ?? profile.protein_pct ?? DEFAULT_MACRO_SPLIT.protein;
+  const carbsPct = percents?.carbs ?? profile.carbs_pct ?? DEFAULT_MACRO_SPLIT.carbs;
+  const fatPct = percents?.fat ?? Math.max(0, 100 - proteinPct - carbsPct);
   return (
     (TEF_BY_MACRO.protein * proteinPct + TEF_BY_MACRO.carbs * carbsPct + TEF_BY_MACRO.fat * fatPct) / 100
   );
@@ -147,12 +148,23 @@ export function computeTdee(profile, { activitiesKcal = 0, today = new Date() } 
   const bmr = computeBmr(profile, today);
   const neat = neatFromSteps(profile.steps_per_day, { height_cm: profile.height_cm, restingKcalPerHour: bmr.value / 24 });
   const eat = activitiesKcal;
-  const factor = tefFactor(profile);
-  const tef = tefFor(bmr.value + neat + eat, factor, {
+  const tefOptions = {
     goal: profile.goal,
     goalKcal: profile.goal_kcal || 0,
     manualTargetKcal: profile.manual_target_kcal,
-  });
+  };
+  let factor = tefFactor(profile);
+  // Macros en grammes : leur part dans les kcal dépend de l'apport, qui dépend du TEF. Un premier
+  // passage estime l'apport, le second en tire la vraie répartition — l'écart restant est de
+  // quelques kcal.
+  if (usesGrams(profile)) {
+    const base = bmr.value + neat + eat;
+    const firstTef = tefFor(base, factor, tefOptions);
+    const offset = profile.goal === 'lose' ? tefOptions.goalKcal : profile.goal === 'gain' ? -tefOptions.goalKcal : 0;
+    const intake = profile.manual_target_kcal ?? base + firstTef - offset;
+    factor = tefFactor(profile, macroPercents(intake, profile));
+  }
+  const tef = tefFor(bmr.value + neat + eat, factor, tefOptions);
 
   return {
     bmr: Math.round(bmr.value),
