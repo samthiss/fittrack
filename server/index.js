@@ -513,6 +513,8 @@ function computeSummary(userId, date, profileOverride) {
 // Les journées complètes des deux dernières semaines, chacune avec ce qu'elle a mangé au-dessus de
 // sa cible prévue — surplus entier compris, sans rééquilibrage, sans quoi chaque jour dépendrait
 // du précédent à l'infini. Une journée incomplète ne dit rien de l'écart : elle est ignorée.
+const MAIN_MEALS = ['breakfast', 'lunch', 'dinner'];
+
 function pastDaysOver(userId, date, profileOverride) {
   const days = [];
   for (let back = REBALANCE_WINDOW_DAYS; back >= 1; back -= 1) {
@@ -521,9 +523,10 @@ function pastDaysOver(userId, date, profileOverride) {
     const day = d.toISOString().slice(0, 10);
     const intake = dayIntake(userId, day);
     if (!intake.anyLogged) continue;
+    // Un jour compte dès que les trois repas principaux sont remplis : un en-cas sauté est
+    // normal, il ne doit pas faire passer la journée pour incomplète.
+    if (!MAIN_MEALS.every((k) => intake.loggedMeals.has(k))) continue;
     const plain = computePlainSummary(userId, day, profileOverride);
-    const allMeals = mealsFor(plain.profile).map((m) => m.key);
-    if (!allMeals.every((k) => intake.loggedMeals.has(k))) continue;
     days.push({ over: intake.consumed - plain.targetIntake });
   }
   return days;
