@@ -127,6 +127,8 @@ export default function HomeDashboard({
   const supplementPct =
     supplements?.dueCount > 0 ? Math.round((supplements.takenCount / supplements.dueCount) * 100) : 0;
   const { targetIntake, consumedKcal, remainingKcal, burnedKcal, macros, meals, tdee, energyBalance, rebalance } = dashboard;
+  // Le bilan ne se colore plus : surplus ou déficit, la carte reste neutre et seul son titre dit
+  // si l'écart va dans le mauvais sens. Seul l'apport dépassé passe encore en rouge.
   // Two states worth shouting about: the day's intake is spent, and the balance has tipped the
   // wrong way for the goal. Both turn their card red and pulsing rather than hiding in a sign
   // change. "The wrong way" depends on the goal — en prise de masse, le surplus est le but, c'est
@@ -180,7 +182,7 @@ export default function HomeDashboard({
               </div>
             </div>
             {energyBalance && (
-              <div className={`card tdee-total-card tdee-summary-item${offTrack ? ' cp-alert' : ''}`}>
+              <div className="card tdee-total-card tdee-summary-item">
                 <span className="tdee-total-label">
                   {offTrack
                     ? energyBalance.wantsSurplus

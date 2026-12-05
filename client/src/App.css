@@ -4773,8 +4773,6 @@ textarea.wide {
 
 /* The gap is coloured by the goal, not by its sign: a deficit is the point when cutting, a surplus
    is the point when bulking. Going the right way reads as the accent either way. */
-.balance-gap.on-track { color: var(--acc); }
-.balance-gap.off-track { color: var(--warning); }
 
 .balance-gap-word {
   font-size: 12.5px;
