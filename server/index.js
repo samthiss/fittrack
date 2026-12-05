@@ -629,6 +629,7 @@ function computeEnergyBalance(userId, date, summary) {
     goal: summary.profile.goal,
     mealKeys: allMeals,
     loggedMealKeys: [...loggedMeals],
+    payback: summary.rebalance?.payback || 0,
   });
 }
 

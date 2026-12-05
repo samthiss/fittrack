@@ -139,3 +139,13 @@ test('no meals configured means nothing to wait for', () => {
   assert.equal(b.eaten, 1800);
   assert.equal(b.mealsTotal, 0);
 });
+
+test('un jour de rattrapage, le déficit prévu par la cible ne déclenche pas l’alerte', () => {
+  // TDEE 3272, cible 3472 − 585 = 2887 : 385 kcal de déficit voulu. 2872 mangées = 400 de déficit.
+  const commun = { expenditure: 3272, targetIntake: 2887, goal: 'gain', mealKeys: MEALS, loggedMealKeys: MEALS };
+  assert.equal(computeEnergyBalance({ ...commun, consumed: 2872, payback: 585 }).onTrack, true);
+  // Sans rattrapage, le même déficit reste un écart à signaler en prise de masse.
+  assert.equal(computeEnergyBalance({ ...commun, consumed: 2872 }).onTrack, false);
+  // Bien en dessous du plan, l'alerte revient.
+  assert.equal(computeEnergyBalance({ ...commun, consumed: 2400, payback: 585 }).onTrack, false);
+});

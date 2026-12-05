@@ -9,6 +9,8 @@
 // Pure on purpose: index.js does the SQL and passes the numbers in, so the rule itself can be
 // pinned by server/energyBalance.test.mjs without booting the app or its native sqlite binding.
 
+const PAYBACK_TOLERANCE_KCAL = 100;
+
 export function computeEnergyBalance({
   expenditure,
   consumed,
@@ -16,6 +18,9 @@ export function computeEnergyBalance({
   goal = 'maintain',
   mealKeys = [],
   loggedMealKeys = [],
+  // Un jour de rattrapage après un écart en prise de masse (voir rebalance.js) : la cible est
+  // volontairement sous la dépense, et le déficit qui en découle est le plan, pas un écart.
+  payback = 0,
 }) {
   const logged = new Set(loggedMealKeys);
   const mealsTotal = mealKeys.length;
@@ -32,7 +37,10 @@ export function computeEnergyBalance({
   // c'est l'inverse. Le signe seul ne dit donc pas si la journée va dans le bon sens — d'où
   // `onTrack`, que l'affichage colore au lieu de colorer le signe.
   const wantsSurplus = goal === 'gain';
-  const onTrack = wantsSurplus ? balance <= 0 : balance >= 0;
+  // Jour de rattrapage : le déficit prévu (dépense − cible) est permis, avec la même marge de
+  // 100 kcal que le rééquilibrage, pour qu'un yaourt de moins ne rallume pas l'alerte.
+  const allowedDeficit = wantsSurplus && payback > 0 ? Math.max(0, expenditure - targetIntake) + PAYBACK_TOLERANCE_KCAL : 0;
+  const onTrack = wantsSurplus ? balance <= allowedDeficit : balance >= 0;
 
   return {
     expenditure: Math.round(expenditure),
