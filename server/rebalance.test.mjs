@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rebalanceDebt, rebalancedSurplus } from './rebalance.js';
+import { rebalanceDebt, rebalancedSurplus, nextDayPayback } from './rebalance.js';
 
 test('un restaurant à +1000 au lieu de +200 laisse 800 kcal à absorber', () => {
   assert.equal(rebalanceDebt([{ over: 800 }]), 800);
@@ -37,4 +37,21 @@ test('un nouvel écart pendant le rééquilibrage s\'ajoute à ce qui reste', ()
 
 test('jamais sous le maintien', () => {
   assert.equal(rebalancedSurplus(200, 5000), 0);
+});
+
+test('tout rattraper le lendemain : la cible perd tout l\'écart, puis repart normale', () => {
+  // Surplus 200, resto à +1000 : 800 de trop, retirés le lendemain d'un coup.
+  const days = [{ over: 800 }];
+  assert.equal(nextDayPayback(rebalanceDebt(days)), 800);
+  // Le lendemain : mangé normal (+200) mais 800 kcal de cardio — la cible montée de 800 n'est pas
+  // atteinte, l'écart du jour vaut −800, la dette est effacée.
+  days.push({ over: -800 });
+  assert.equal(nextDayPayback(rebalanceDebt(days)), 0);
+});
+
+test('un très gros écart est remboursé en plusieurs jours, 1000 kcal au plus par jour', () => {
+  const days = [{ over: 1500 }];
+  assert.equal(nextDayPayback(rebalanceDebt(days)), 1000);
+  days.push({ over: -1000 });
+  assert.equal(nextDayPayback(rebalanceDebt(days)), 500);
 });

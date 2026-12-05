@@ -5,6 +5,7 @@ import Icon from './Icon';
 import GlitchNumber from './GlitchNumber';
 import { useLanguage } from '../i18n/LanguageContext';
 import { todayStr, formatDateLabel, formatDateSubtitle } from '../data/dates';
+import { zoneKcal } from '../data/zones';
 
 // The 4 fixed meals have a translated mealName.* key; any extra "en-cas" slot (key starting with
 // "snack_") only has the free-text label the user gave it in Réglages > Repas du jour.
@@ -77,6 +78,34 @@ export default function HomeDashboard({
   useEffect(() => {
     refreshLatestWeight();
   }, [refreshLatestWeight]);
+
+  // Jour de rattrapage : traduire les kcal à retirer en minutes d'elliptique en zone 2, calculées
+  // comme l'écran d'activité les compterait (net, VO2max et FC de repos du profil).
+  const paybackKcal = dashboard?.rebalance?.mode === 'next_day' ? dashboard.rebalance.payback : 0;
+  const [paybackMinutes, setPaybackMinutes] = useState(0);
+  useEffect(() => {
+    if (!(paybackKcal > 0)) return setPaybackMinutes(0);
+    let cancelled = false;
+    api
+      .getActivityTypes()
+      .then((types) => {
+        const at = types.find((x) => x.type === 'velo_elliptique') || types[0];
+        if (!at || cancelled) return;
+        const perHour = zoneKcal({
+          zone: 2,
+          vo2max: at.vo2max,
+          weightKg: at.weight_kg,
+          restingKcalPerHour: at.resting_kcal_per_hour,
+          restingHr: at.resting_hr,
+          minutes: 60,
+        });
+        setPaybackMinutes(perHour > 0 ? Math.ceil(((paybackKcal / perHour) * 60) / 5) * 5 : 0);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [paybackKcal]);
 
   async function handleAdjustWeight(delta) {
     if (weightSaving) return;
@@ -173,7 +202,13 @@ export default function HomeDashboard({
           </div>
           {/* Après un écart en prise de masse, dire pourquoi la cible a baissé — sinon elle a juste
               l'air fausse. */}
-          {rebalance && rebalance.debt > 0 && (
+          {rebalance && rebalance.mode === 'next_day' && rebalance.payback > 0 && (
+            <p className="hint" style={{ marginTop: 8 }}>
+              {t('home.rebalancingNextDay').replace('{payback}', rebalance.payback)}
+              {paybackMinutes > 0 && t('home.rebalancingCardio').replace('{min}', paybackMinutes)}
+            </p>
+          )}
+          {rebalance && rebalance.mode !== 'next_day' && rebalance.debt > 0 && (
             <p className="hint" style={{ marginTop: 8 }}>
               {t('home.rebalancing')
                 .replace('{today}', rebalance.todaySurplus)

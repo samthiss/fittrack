@@ -331,6 +331,7 @@ export default function Settings({
   const [pace, setPace] = useState(750);
   const [autoTarget, setAutoTarget] = useState(true);
   const [rebalance, setRebalance] = useState(false);
+  const [rebalanceMode, setRebalanceMode] = useState('spread');
   const [manualKcal, setManualKcal] = useState('');
   const [savingGoal, setSavingGoal] = useState(false);
 
@@ -340,6 +341,7 @@ export default function Settings({
       if (profile.goal_kcal) setPace(profile.goal === 'gain' ? clampGain(profile.goal_kcal) : profile.goal_kcal);
       setAutoTarget(profile.manual_target_kcal == null);
       setRebalance(!!profile.rebalance_surplus);
+      setRebalanceMode(profile.rebalance_mode === 'next_day' ? 'next_day' : 'spread');
       setManualKcal(profile.manual_target_kcal ?? '');
     }
   }, [profile]);
@@ -361,6 +363,7 @@ export default function Settings({
         goal_kcal: goalType === 'gain' ? clampGain(pace) : pace,
         manual_target_kcal: autoTarget ? null : Number(manualKcal) || 0,
         rebalance_surplus: rebalance,
+        rebalance_mode: rebalanceMode,
       });
       setScreen('home');
     } finally {
@@ -918,7 +921,23 @@ export default function Settings({
                   <span className="toggle-switch-thumb" />
                 </button>
               </div>
-              <p className="hint" style={{ margin: 0 }}>{t('settings.rebalanceHint').replace('{kcal}', pace)}</p>
+              {rebalance && (
+                <div className="type-pills" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '4px 0 8px' }}>
+                  {['spread', 'next_day'].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={rebalanceMode === m ? 'type-pill active' : 'type-pill'}
+                      onClick={() => setRebalanceMode(m)}
+                    >
+                      {t(`settings.rebalanceMode.${m}`)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="hint" style={{ margin: 0 }}>
+                {t(rebalance && rebalanceMode === 'next_day' ? 'settings.rebalanceNextDayHint' : 'settings.rebalanceHint').replace('{kcal}', pace)}
+              </p>
             </div>
           </>
         )}

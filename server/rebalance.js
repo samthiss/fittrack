@@ -32,6 +32,17 @@ export function rebalanceDebt(days, tolerance = REBALANCE_TOLERANCE_KCAL) {
 }
 
 /** Le surplus du jour : le surplus prévu, moins ce qui reste à absorber, jamais négatif. */
+// L'autre façon de rembourser : tout d'un coup le lendemain, en mangeant moins ou en ajoutant du
+// cardio (l'activité enregistrée relève la dépense, donc la cible). Plafonné pour qu'un très gros
+// écart ne devienne pas une journée à jeun : le reste passe au jour suivant.
+export const REBALANCE_ONE_DAY_CAP_KCAL = 1000;
+export const REBALANCE_MODES = ['spread', 'next_day'];
+
+/** Ce que la cible du jour perd en mode « tout rattraper le lendemain ». */
+export function nextDayPayback(debt, cap = REBALANCE_ONE_DAY_CAP_KCAL) {
+  return Math.min(Math.max(0, debt), cap);
+}
+
 export function rebalancedSurplus(surplus, debt) {
   return Math.max(0, surplus - Math.max(0, debt));
 }

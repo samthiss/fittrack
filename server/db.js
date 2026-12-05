@@ -908,6 +908,11 @@ if (!profileCols2.includes('resting_hr')) {
 if (!profileCols2.includes('rebalance_surplus')) {
   db.exec(`ALTER TABLE profile ADD COLUMN rebalance_surplus INTEGER NOT NULL DEFAULT 0`);
 }
+// Comment rembourser l'écart : 'spread' = maintien sur plusieurs jours, 'next_day' = tout le
+// lendemain (moins manger ou plus de cardio).
+if (!profileCols2.includes('rebalance_mode')) {
+  db.exec(`ALTER TABLE profile ADD COLUMN rebalance_mode TEXT NOT NULL DEFAULT 'spread'`);
+}
 // Protéines et lipides en grammes fixes, les glucides prenant le reste (voir server/macros.js).
 // NULL garde la répartition en pourcentages de protein_pct / carbs_pct.
 if (!profileCols2.includes('protein_g')) {

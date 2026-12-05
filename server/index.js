@@ -20,7 +20,7 @@ import { grossKcalPerHour, netKcalPerHour } from './activityMets.js';
 import { bandFor, categoryFor, suggestedGoal, trend as vo2maxTrend } from './vo2maxReference.js';
 import { computeEnergyBalance as energyBalanceFor } from './energyBalance.js';
 import { macroTargets } from './macros.js';
-import { rebalanceDebt, rebalancedSurplus, REBALANCE_WINDOW_DAYS } from './rebalance.js';
+import { rebalanceDebt, rebalancedSurplus, nextDayPayback, REBALANCE_MODES, REBALANCE_WINDOW_DAYS } from './rebalance.js';
 import webpush from 'web-push';
 import { buildRestDoneMessage, isValidRestSeconds, isWorthSending } from './restTimer.js';
 import { BASE_FOODS, groupOfCategory } from './baseFoods.js';
@@ -502,11 +502,20 @@ function computeSummary(userId, date, profileOverride) {
   if (!profile.rebalance_surplus || profile.goal !== 'gain' || profile.manual_target_kcal != null) return summary;
   const surplus = Number(profile.goal_kcal) || 0;
   const debt = rebalanceDebt(pastDaysOver(userId, date, profileOverride));
+  if (profile.rebalance_mode === 'next_day') {
+    // Tout de suite plutôt qu'étalé : le surplus reste, la cible perd l'écart (plafonné).
+    const payback = nextDayPayback(debt);
+    return {
+      ...summary,
+      targetIntake: summary.targetIntake - payback,
+      rebalance: { mode: 'next_day', debt, surplus, payback, todaySurplus: surplus - payback },
+    };
+  }
   const todaySurplus = rebalancedSurplus(surplus, debt);
   return {
     ...summary,
     targetIntake: summary.targetIntake - surplus + todaySurplus,
-    rebalance: { debt, surplus, todaySurplus },
+    rebalance: { mode: 'spread', debt, surplus, todaySurplus },
   };
 }
 
@@ -743,7 +752,7 @@ const REP_RANGE_KEYS = ['5-9', '8-12', '10-15', '15-20', 'Max'];
 const MAX_REST_SECONDS = 600;
 
 app.put('/api/profile', (req, res) => {
-  const { bmr, bmr_method, daily_movement_kcal, digestion_kcal, weight_kg, goal, goal_kcal, sex, birthdate, height_cm, body_fat_pct, manual_target_kcal, target_weight_kg, steps_per_day, protein_pct, carbs_pct, meal_shares, extra_snacks, default_water_ml, water_goal_ml, rest_by_reps, reminder_morning_at, reminder_evening_at, reminder_timezone, reminder_repeat, resting_hr, rebalance_surplus, protein_g, fat_g } = req.body;
+  const { bmr, bmr_method, daily_movement_kcal, digestion_kcal, weight_kg, goal, goal_kcal, sex, birthdate, height_cm, body_fat_pct, manual_target_kcal, target_weight_kg, steps_per_day, protein_pct, carbs_pct, meal_shares, extra_snacks, default_water_ml, water_goal_ml, rest_by_reps, reminder_morning_at, reminder_evening_at, reminder_timezone, reminder_repeat, resting_hr, rebalance_surplus, rebalance_mode, protein_g, fat_g } = req.body;
 
   if (goal !== undefined && !GOALS.includes(goal)) {
     return res.status(400).json({ error: 'goal invalide' });
@@ -817,6 +826,7 @@ app.put('/api/profile', (req, res) => {
     body_fat_pct: body_fat_pct !== undefined ? body_fat_pct : current.body_fat_pct,
     resting_hr: resting_hr !== undefined ? (resting_hr === null ? null : Number(resting_hr)) : current.resting_hr,
     rebalance_surplus: rebalance_surplus !== undefined ? (rebalance_surplus ? 1 : 0) : current.rebalance_surplus || 0,
+    rebalance_mode: REBALANCE_MODES.includes(rebalance_mode) ? rebalance_mode : current.rebalance_mode || 'spread',
     protein_g: protein_g !== undefined ? (protein_g === null ? null : Number(protein_g)) : current.protein_g,
     fat_g: fat_g !== undefined ? (fat_g === null ? null : Number(fat_g)) : current.fat_g,
     manual_target_kcal: manual_target_kcal !== undefined ? manual_target_kcal : current.manual_target_kcal,
@@ -844,7 +854,7 @@ app.put('/api/profile', (req, res) => {
      sex = ?, birthdate = ?, height_cm = ?, body_fat_pct = ?, manual_target_kcal = ?, target_weight_kg = ?, steps_per_day = ?,
      protein_pct = ?, carbs_pct = ?, meal_shares = ?, extra_snacks = ?, default_water_ml = ?, water_goal_ml = ?,
      reminder_morning_at = ?, reminder_evening_at = ?, reminder_timezone = ?, reminder_repeat = ?,
-     rest_by_reps = ?, resting_hr = ?, rebalance_surplus = ?, protein_g = ?, fat_g = ?
+     rest_by_reps = ?, resting_hr = ?, rebalance_surplus = ?, rebalance_mode = ?, protein_g = ?, fat_g = ?
      WHERE user_id = ?`
   ).run(
     next.bmr,
@@ -874,6 +884,7 @@ app.put('/api/profile', (req, res) => {
     next.rest_by_reps,
     next.resting_hr,
     next.rebalance_surplus,
+    next.rebalance_mode,
     next.protein_g,
     next.fat_g,
     req.userId
