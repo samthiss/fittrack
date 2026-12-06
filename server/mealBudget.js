@@ -8,20 +8,54 @@
 
 export const MAIN_MEAL_KEYS = ['breakfast', 'lunch', 'dinner'];
 
+const FIBER_PER_DAY_G = 30;
+const scale = (m, f) => ({ protein: m.protein * f, carbs: m.carbs * f, fat: m.fat * f });
+
 /**
- * Les repas avec leur budget en kcal et leur part effective de la cible (budget / cible), pour
- * que les macros du repas suivent la même proportion.
+ * Les repas avec leur budget en kcal, leur part effective de la cible (budget / cible) et leurs
+ * macros.
+ *
+ * `macrosFor(kcal)` donne les macros du jour pour une cible (server/macros.js). Les repas en
+ * prennent leur part ; quand l'activité va dans l'en-cas, les repas se partagent les macros de la
+ * cible sans l'EAT, et l'en-cas reçoit en plus ce que l'EAT ajoute aux macros du jour. En grammes
+ * (protéines et lipides fixes), cet ajout n'est que des glucides : la séance se recharge en
+ * glucides dans l'en-cas, protéines et lipides restent étalés sur les repas comme prévu.
  */
-export function mealBudgets(meals, targetIntake, { eatKcal = 0, eatToSnack = false } = {}) {
+export function mealBudgets(meals, targetIntake, { eatKcal = 0, eatToSnack = false, macrosFor = null } = {}) {
   const snacks = meals.filter((m) => !MAIN_MEAL_KEYS.includes(m.key));
   const eat = Math.max(0, Number(eatKcal) || 0);
+  const withMacros = (m, baseMacros, extra) => {
+    if (!macrosFor) return m;
+    const own = scale(baseMacros, m.baseShare);
+    return {
+      ...m,
+      macroTargets: {
+        protein: own.protein + (extra?.protein || 0),
+        carbs: own.carbs + (extra?.carbs || 0),
+        fat: own.fat + (extra?.fat || 0),
+        fiber: FIBER_PER_DAY_G * m.share,
+      },
+    };
+  };
+
   if (!eatToSnack || eat === 0 || snacks.length === 0 || !(targetIntake > 0)) {
-    return meals.map((m) => ({ ...m, budgetKcal: targetIntake * m.share }));
+    const dayMacros = macrosFor ? macrosFor(targetIntake) : null;
+    return meals.map((m) => withMacros({ ...m, baseShare: m.share, budgetKcal: targetIntake * m.share }, dayMacros));
   }
   const base = Math.max(0, targetIntake - eat);
   const perSnack = eat / snacks.length;
+  const baseMacros = macrosFor ? macrosFor(base) : null;
+  let snackExtra = null;
+  if (macrosFor) {
+    const full = macrosFor(targetIntake);
+    snackExtra = scale(
+      { protein: full.protein - baseMacros.protein, carbs: full.carbs - baseMacros.carbs, fat: full.fat - baseMacros.fat },
+      1 / snacks.length
+    );
+  }
   return meals.map((m) => {
-    const budgetKcal = base * m.share + (MAIN_MEAL_KEYS.includes(m.key) ? 0 : perSnack);
-    return { ...m, budgetKcal, share: budgetKcal / targetIntake };
+    const isSnack = !MAIN_MEAL_KEYS.includes(m.key);
+    const budgetKcal = base * m.share + (isSnack ? perSnack : 0);
+    return withMacros({ ...m, baseShare: m.share, budgetKcal, share: budgetKcal / targetIntake }, baseMacros, isSnack ? snackExtra : null);
   });
 }

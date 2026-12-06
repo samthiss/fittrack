@@ -5,6 +5,7 @@ import Icon from './Icon';
 import NotificationSettings from './NotificationSettings';
 import FoodDuplicates from './FoodDuplicates';
 import { useLanguage } from '../i18n/LanguageContext';
+import { mealMacros } from '../data/mealMacros';
 import {
   REP_RANGE_OPTIONS,
   REST_STEP_SECONDS,
@@ -839,6 +840,23 @@ export default function Settings({
                   onChange={(e) => setMealKcal((v) => ({ ...v, [key]: e.target.value }))}
                   style={{ background: `linear-gradient(to right, var(--acc) ${pct}%, var(--ink-700, var(--border-subtle)) ${pct}%)` }}
                 />
+                {target > 0 && (() => {
+                  // Les macros du repas suivent sa part, et l'en-cas reçoit ce que la séance du jour
+                  // ajoute (que des glucides quand protéines et lipides sont fixés en grammes).
+                  const m = mealMacros({
+                    share: (Number(mealKcal[key]) || 0) / target,
+                    base: target,
+                    eat: eatGoesToSnack ? todayEat : 0,
+                    snackCount: snacks.length,
+                    isSnack: !!snack,
+                    profile,
+                  });
+                  return (
+                    <div className="hint" style={{ margin: '6px 0 0', fontSize: 12 }}>
+                      {t('nutrient.protein')} {Math.round(m.protein)} g · {t('nutrient.carbs')} {Math.round(m.carbs)} g · {t('nutrient.fat')} {Math.round(m.fat)} g
+                    </div>
+                  );
+                })()}
                 {snack && (snack.time == null || editingTimeKey === key) ? (
                   <div className="type-list-row" style={{ marginTop: 8 }}>
                     {SNACK_TIMES.map((time) => (

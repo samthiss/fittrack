@@ -499,6 +499,7 @@ function mealsWithBudget(summary) {
   return mealBudgets(mealsFor(summary.profile), summary.targetIntake, {
     eatKcal: summary.tdeeBreakdown?.eat || 0,
     eatToSnack: !!summary.profile.eat_to_snack,
+    macrosFor: (kcal) => computeMacroTargets(kcal, summary.profile),
   });
 }
 
@@ -3489,14 +3490,9 @@ app.get('/api/meals/:key', (req, res) => {
     { kcal: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 }
   );
 
-  const dayMacroTargets = computeMacroTargets(summary.targetIntake, summary.profile);
-  const mealShare = mealDef.share;
-  const macroTargets = {
-    carbs: dayMacroTargets.carbs * mealShare,
-    protein: dayMacroTargets.protein * mealShare,
-    fat: dayMacroTargets.fat * mealShare,
-    fiber: 30 * mealShare,
-  };
+  // Les macros du repas viennent de mealBudget.js : sa part des objectifs du jour, et en plus,
+  // pour l'en-cas qui reçoit l'activité, ce que la séance ajoute (des glucides en mode grammes).
+  const { macroTargets } = mealDef;
 
   res.json({
     key: mealDef.key,

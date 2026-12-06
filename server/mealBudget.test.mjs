@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mealBudgets } from './mealBudget.js';
+import { macroTargets } from './macros.js';
 
 const MEALS = [
   { key: 'breakfast', share: 0.2 },
@@ -37,4 +38,27 @@ test('plusieurs en-cas se partagent la séance', () => {
 test('sans en-cas, la séance reste répartie sur tous les repas', () => {
   const meals = [{ key: 'breakfast', share: 0.2 }, { key: 'lunch', share: 0.4 }, { key: 'dinner', share: 0.4 }];
   assert.equal(byKey(mealBudgets(meals, 3500, { eatKcal: 500, eatToSnack: true })).breakfast, 700);
+});
+
+const GRAMS = { protein_g: 160, fat_g: 80 };
+const macrosFor = (kcal) => macroTargets(kcal, GRAMS);
+const round = (m) => ({ protein: Math.round(m.protein), carbs: Math.round(m.carbs), fat: Math.round(m.fat) });
+
+test('les macros du jour se répartissent selon la part de chaque repas', () => {
+  const meals = mealBudgets(MEALS, 3000, { macrosFor });
+  const dinner = meals.find((m) => m.key === 'dinner');
+  // 3000 kcal → 160 P / 410 G / 80 L ; le dîner en prend 35 %.
+  assert.deepEqual(round(dinner.macroTargets), { protein: 56, carbs: 144, fat: 28 });
+  const total = meals.reduce((s, m) => s + m.macroTargets.protein, 0);
+  assert.equal(Math.round(total), 160);
+});
+
+test('avec l’activité dans l’en-cas, la séance n’y ajoute que des glucides', () => {
+  // Cible 3500 dont 500 de séance : base 3000 → 160 P / 410 G / 80 L ; la séance = +125 g G.
+  const meals = mealBudgets(MEALS, 3500, { eatKcal: 500, eatToSnack: true, macrosFor });
+  const by = Object.fromEntries(meals.map((m) => [m.key, round(m.macroTargets)]));
+  assert.deepEqual(by.dinner, { protein: 56, carbs: 144, fat: 28 }); // comme un jour de repos
+  assert.deepEqual(by.snack, { protein: 16, carbs: 41 + 125, fat: 8 });
+  const sum = (k) => Math.round(meals.reduce((s, m) => s + m.macroTargets[k], 0));
+  assert.deepEqual({ protein: sum('protein'), carbs: sum('carbs'), fat: sum('fat') }, round(macrosFor(3500)));
 });
