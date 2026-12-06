@@ -20,6 +20,7 @@ import { grossKcalPerHour, netKcalPerHour } from './activityMets.js';
 import { bandFor, categoryFor, suggestedGoal, trend as vo2maxTrend } from './vo2maxReference.js';
 import { computeEnergyBalance as energyBalanceFor } from './energyBalance.js';
 import { macroTargets } from './macros.js';
+import { mealBudgets } from './mealBudget.js';
 import { rebalanceDebt, rebalancedSurplus, nextDayPayback, REBALANCE_MODES, REBALANCE_WINDOW_DAYS } from './rebalance.js';
 import webpush from 'web-push';
 import { buildRestDoneMessage, isValidRestSeconds, isWorthSending } from './restTimer.js';
@@ -492,7 +493,14 @@ function durationFromDistance(userId, type, distanceM) {
   return (Number(distanceM) / 100) * setting.sec_per_100m / 60;
 }
 
-const stepsForDate = db.prepare('SELECT steps FROM step_logs WHERE user_id = ? AND date = ?');
+// Les repas du jour avec leur budget : les kcal des séances vont dans l'en-cas si le profil le
+// demande (voir mealBudget.js), sinon chaque repas a sa part de la cible.
+function mealsWithBudget(summary) {
+  return mealBudgets(mealsFor(summary.profile), summary.targetIntake, {
+    eatKcal: summary.tdeeBreakdown?.eat || 0,
+    eatToSnack: !!summary.profile.eat_to_snack,
+  });
+}
 
 function computeSummary(userId, date, profileOverride) {
   const summary = computePlainSummary(userId, date, profileOverride);
@@ -558,12 +566,10 @@ function dayIntake(userId, date) {
 }
 
 function computePlainSummary(userId, date, profileOverride) {
-  const base = profileOverride || getProfile(userId);
-  // Les pas saisis pour ce jour-là remplacent la moyenne du profil : la NEAT est la part du TDEE
-  // qui bouge le plus d'un jour à l'autre, et la lisser sur une moyenne efface justement ce qu'on
-  // cherche à voir.
-  const logged = stepsForDate.get(userId, date);
-  const profile = logged ? { ...base, steps_per_day: logged.steps } : base;
+  // Les pas viennent du seul réglage du TDEE (Réglages › Pas par jour). Il y avait aussi une
+  // saisie au jour le jour qui passait devant : elle a été retirée, et ses anciennes lignes de
+  // step_logs ne sont plus lues, sans quoi un jour déjà saisi ignorerait le réglage.
+  const profile = profileOverride || getProfile(userId);
   const logs = db
     .prepare('SELECT * FROM activity_logs WHERE user_id = ? AND date = ? ORDER BY id')
     .all(userId, date);
@@ -647,10 +653,10 @@ const lastEntryByType = db.prepare(
       AND id IN (SELECT MAX(id) FROM activity_logs WHERE user_id = ? AND protocol IS NULL GROUP BY type)`
 );
 
-// --- Pas du jour ---
-// Saisis à la main, un chiffre par jour. Le profil garde sa moyenne comme valeur de repli, donc
-// un jour non renseigné continue de compter comme avant.
-const MAX_STEPS = 100000;
+// --- Pas ---
+// Une seule source : le réglage « Pas par jour » du TDEE. Cet appel donne ce qu'un pas vaut en
+// kcal, pour que l'écran suive la saisie en direct. La table step_logs reste en base mais n'est
+// plus lue ni écrite.
 
 // Ce dont le calcul des pas a besoin : la taille pour la longueur de foulée, et le repos horaire
 // pour le prix de la marche. Les deux sortent du profil, comme partout ailleurs.
@@ -659,48 +665,12 @@ function stepProfile(profile) {
 }
 
 app.get('/api/steps', (req, res) => {
-  const date = req.query.date || todayStr();
-  const row = stepsForDate.get(req.userId, date);
   const profile = getProfile(req.userId);
   res.json({
-    date,
-    steps: row ? row.steps : null,
-    logged: !!row,
-    // Ce qui s'applique faute de saisie, et ce qu'un pas vaut en calories : sans ça, le chiffre
-    // ne dit rien de ce qu'il change. La NEAT est linéaire en nombre de pas, donc un seul
-    // coefficient suffit au client pour suivre le stepper sans rappeler le serveur.
     defaultSteps: profile.steps_per_day ?? null,
     kcalPerStep: neatFromSteps(1, stepProfile(profile)),
-    neatKcal: Math.round(neatFromSteps(row ? row.steps : profile.steps_per_day, stepProfile(profile))),
+    neatKcal: Math.round(neatFromSteps(profile.steps_per_day, stepProfile(profile))),
   });
-});
-
-app.put('/api/steps', (req, res) => {
-  const date = req.body.date || todayStr();
-  const steps = Number(req.body.steps);
-  if (!Number.isFinite(steps) || steps < 0 || steps > MAX_STEPS) {
-    return res.status(400).json({ error: 'steps invalide' });
-  }
-  db.prepare(
-    `INSERT INTO step_logs (user_id, date, steps) VALUES (?, ?, ?)
-     ON CONFLICT(user_id, date) DO UPDATE SET steps = excluded.steps`
-  ).run(req.userId, date, Math.round(steps));
-  const profile = getProfile(req.userId);
-  res.json({
-    date,
-    steps: Math.round(steps),
-    logged: true,
-    defaultSteps: profile.steps_per_day ?? null,
-    kcalPerStep: neatFromSteps(1, stepProfile(profile)),
-    neatKcal: Math.round(neatFromSteps(Math.round(steps), stepProfile(profile))),
-  });
-});
-
-// Effacer la saisie rend la main à la moyenne du profil plutôt que de poser un zéro — un jour
-// sans chiffre n'est pas un jour sans marcher.
-app.delete('/api/steps', (req, res) => {
-  db.prepare('DELETE FROM step_logs WHERE user_id = ? AND date = ?').run(req.userId, req.query.date || todayStr());
-  res.status(204).end();
 });
 
 app.get('/api/activity-types', (req, res) => {
@@ -753,7 +723,7 @@ const REP_RANGE_KEYS = ['5-9', '8-12', '10-15', '15-20', 'Max'];
 const MAX_REST_SECONDS = 600;
 
 app.put('/api/profile', (req, res) => {
-  const { bmr, bmr_method, daily_movement_kcal, digestion_kcal, weight_kg, goal, goal_kcal, sex, birthdate, height_cm, body_fat_pct, manual_target_kcal, target_weight_kg, steps_per_day, protein_pct, carbs_pct, meal_shares, extra_snacks, default_water_ml, water_goal_ml, rest_by_reps, reminder_morning_at, reminder_evening_at, reminder_timezone, reminder_repeat, resting_hr, rebalance_surplus, rebalance_mode, protein_g, fat_g } = req.body;
+  const { bmr, bmr_method, daily_movement_kcal, digestion_kcal, weight_kg, goal, goal_kcal, sex, birthdate, height_cm, body_fat_pct, manual_target_kcal, target_weight_kg, steps_per_day, protein_pct, carbs_pct, meal_shares, extra_snacks, default_water_ml, water_goal_ml, rest_by_reps, reminder_morning_at, reminder_evening_at, reminder_timezone, reminder_repeat, resting_hr, rebalance_surplus, rebalance_mode, eat_to_snack, protein_g, fat_g } = req.body;
 
   if (goal !== undefined && !GOALS.includes(goal)) {
     return res.status(400).json({ error: 'goal invalide' });
@@ -827,6 +797,7 @@ app.put('/api/profile', (req, res) => {
     body_fat_pct: body_fat_pct !== undefined ? body_fat_pct : current.body_fat_pct,
     resting_hr: resting_hr !== undefined ? (resting_hr === null ? null : Number(resting_hr)) : current.resting_hr,
     rebalance_surplus: rebalance_surplus !== undefined ? (rebalance_surplus ? 1 : 0) : current.rebalance_surplus || 0,
+    eat_to_snack: eat_to_snack !== undefined ? (eat_to_snack ? 1 : 0) : current.eat_to_snack || 0,
     rebalance_mode: REBALANCE_MODES.includes(rebalance_mode) ? rebalance_mode : current.rebalance_mode || 'spread',
     protein_g: protein_g !== undefined ? (protein_g === null ? null : Number(protein_g)) : current.protein_g,
     fat_g: fat_g !== undefined ? (fat_g === null ? null : Number(fat_g)) : current.fat_g,
@@ -855,7 +826,7 @@ app.put('/api/profile', (req, res) => {
      sex = ?, birthdate = ?, height_cm = ?, body_fat_pct = ?, manual_target_kcal = ?, target_weight_kg = ?, steps_per_day = ?,
      protein_pct = ?, carbs_pct = ?, meal_shares = ?, extra_snacks = ?, default_water_ml = ?, water_goal_ml = ?,
      reminder_morning_at = ?, reminder_evening_at = ?, reminder_timezone = ?, reminder_repeat = ?,
-     rest_by_reps = ?, resting_hr = ?, rebalance_surplus = ?, rebalance_mode = ?, protein_g = ?, fat_g = ?
+     rest_by_reps = ?, resting_hr = ?, rebalance_surplus = ?, rebalance_mode = ?, eat_to_snack = ?, protein_g = ?, fat_g = ?
      WHERE user_id = ?`
   ).run(
     next.bmr,
@@ -886,6 +857,7 @@ app.put('/api/profile', (req, res) => {
     next.resting_hr,
     next.rebalance_surplus,
     next.rebalance_mode,
+    next.eat_to_snack,
     next.protein_g,
     next.fat_g,
     req.userId
@@ -3335,7 +3307,7 @@ app.get('/api/dashboard', (req, res) => {
     microSources.caffeine = [...microSources.caffeine, ...drinkSources].sort((a, b) => b.value - a.value);
   }
 
-  const meals = mealsFor(summary.profile).map((m) => {
+  const meals = mealsWithBudget(summary).map((m) => {
     const mealLogs = logs.filter((l) => l.meal === m.key);
     const mealTotals = mealLogs.reduce(
       (acc, l) => ({
@@ -3350,7 +3322,7 @@ app.get('/api/dashboard', (req, res) => {
     return {
       key: m.key,
       label: m.label,
-      budgetKcal: summary.targetIntake * m.share,
+      budgetKcal: m.budgetKcal,
       consumedKcal: mealTotals.kcal,
       consumedProtein: mealTotals.protein,
       consumedCarbs: mealTotals.carbs,
@@ -3499,7 +3471,7 @@ app.get('/api/today-report', (req, res) => {
 app.get('/api/meals/:key', (req, res) => {
   const date = req.query.date || todayStr();
   const summary = computeSummary(req.userId, date);
-  const mealDef = mealsFor(summary.profile).find((m) => m.key === req.params.key);
+  const mealDef = mealsWithBudget(summary).find((m) => m.key === req.params.key);
   if (!mealDef) return res.status(404).json({ error: 'repas inconnu' });
 
   const entries = db
@@ -3529,7 +3501,7 @@ app.get('/api/meals/:key', (req, res) => {
   res.json({
     key: mealDef.key,
     label: mealDef.label,
-    budgetKcal: summary.targetIntake * mealShare,
+    budgetKcal: mealDef.budgetKcal,
     consumed,
     macroTargets,
     entries,

@@ -913,6 +913,10 @@ if (!profileCols2.includes('rebalance_surplus')) {
 if (!profileCols2.includes('rebalance_mode')) {
   db.exec(`ALTER TABLE profile ADD COLUMN rebalance_mode TEXT NOT NULL DEFAULT 'spread'`);
 }
+// Les kcal des séances vont dans l'en-cas au lieu de gonfler tous les repas (voir mealBudget.js).
+if (!profileCols2.includes('eat_to_snack')) {
+  db.exec(`ALTER TABLE profile ADD COLUMN eat_to_snack INTEGER NOT NULL DEFAULT 0`);
+}
 // Protéines et lipides en grammes fixes, les glucides prenant le reste (voir server/macros.js).
 // NULL garde la répartition en pourcentages de protein_pct / carbs_pct.
 if (!profileCols2.includes('protein_g')) {

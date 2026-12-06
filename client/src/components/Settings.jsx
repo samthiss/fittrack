@@ -146,6 +146,12 @@ export default function Settings({
   // Which half of the screen is showing: the TDEE breakdown, or burned-vs-eaten for the day.
   const [tdeeTab, setTdeeTab] = useState('tdee');
   const [stepsPerDay, setStepsPerDay] = useState('');
+  // Ce qu'un pas vaut en kcal, pour que le chiffre suive la saisie en direct.
+  const [stepRate, setStepRate] = useState(null);
+  useEffect(() => {
+    if (screen !== 'metabolism') return;
+    api.getSteps().then(setStepRate).catch(() => {});
+  }, [screen, profile]);
   const [sex, setSex] = useState('');
   const [birthdate, setBirthdate] = useState('');
   const [restingHr, setRestingHr] = useState('');
@@ -264,13 +270,32 @@ export default function Settings({
   const [snacks, setSnacks] = useState([]);
   const [mealsSaved, setMealsSaved] = useState(false);
   const [editingTimeKey, setEditingTimeKey] = useState(null);
+  // L'activité du jour va dans l'en-cas : les repas se répartissent alors la cible sans l'EAT, et
+  // l'en-cas reçoit les kcal des séances en plus de sa part (voir server/mealBudget.js).
+  const [eatToSnack, setEatToSnack] = useState(false);
   const mealOrder = orderedMealKeys(snacks);
+  const todayEat = summary?.tdeeBreakdown?.eat || 0;
+  const mealsBase = (on, snackCount) =>
+    Math.max(0, (summary?.targetIntake || 0) - (on && snackCount > 0 ? todayEat : 0));
+
+  function toggleEatToSnack() {
+    // Garder les parts, changer la base : les curseurs se recalent sur la nouvelle cible.
+    const from = mealsBase(eatToSnack, snacks.length);
+    const to = mealsBase(!eatToSnack, snacks.length);
+    setMealKcal((v) => {
+      const next = {};
+      for (const k of Object.keys(v)) next[k] = from > 0 ? Math.round(((Number(v[k]) || 0) / from) * to) : 0;
+      return next;
+    });
+    setEatToSnack((v) => !v);
+  }
 
   useEffect(() => {
     if (profile && summary) {
       const snackList = parseSnackConfig(profile);
       const shares = parseMealShares(profile, snackList);
-      const target = summary.targetIntake || 0;
+      setEatToSnack(!!profile.eat_to_snack);
+      const target = Math.max(0, (summary.targetIntake || 0) - (profile.eat_to_snack && snackList.length > 0 ? summary.tdeeBreakdown?.eat || 0 : 0));
       const next = {};
       for (const key of ['breakfast', 'lunch', 'dinner', ...snackList.map((s) => s.key)]) next[key] = Math.round(target * (shares[key] ?? 0));
       setSnacks(snackList);
@@ -304,7 +329,7 @@ export default function Settings({
     if (saving) return;
     setSaving(true);
     try {
-      const target = summary?.targetIntake || 0;
+      const target = mealsBase(eatToSnack, snacks.length);
       const allKeys = ['breakfast', 'lunch', 'dinner', ...snacks.map((s) => s.key)];
       const shares = {};
       for (const key of allKeys) shares[key] = target > 0 ? (Number(mealKcal[key]) || 0) / target : 0;
@@ -317,7 +342,7 @@ export default function Settings({
           : extraPayload
         : [{ key: 'snack', removed: true }, ...extraPayload];
 
-      await onSaveProfile({ meal_shares: shares, extra_snacks });
+      await onSaveProfile({ meal_shares: shares, extra_snacks, eat_to_snack: eatToSnack });
       // Stay on this screen (rather than jumping back to Réglages) so adjustments can keep going.
       setMealsSaved(true);
       setTimeout(() => setMealsSaved(false), 2500);
@@ -674,11 +699,18 @@ export default function Settings({
               />
             </div>
           </div>
-          {breakdown && (
+          {stepRate?.kcalPerStep > 0 ? (
             <div className="tdee-derived">
-              = <b>{breakdown.neat}</b> kcal
+              = <b>{Math.round((Number(stepsPerDay) || 0) * stepRate.kcalPerStep)}</b> kcal
             </div>
+          ) : (
+            breakdown && (
+              <div className="tdee-derived">
+                = <b>{breakdown.neat}</b> kcal
+              </div>
+            )
           )}
+
         </div>
 
         {/* --- TEF --- */}
@@ -734,12 +766,33 @@ export default function Settings({
 
   // --- Repas du jour screen (per-meal kcal budget) ---
   if (screen === 'meals') {
-    const target = summary?.targetIntake || 0;
+    const target = mealsBase(eatToSnack, snacks.length);
+    const eatGoesToSnack = eatToSnack && snacks.length > 0 && todayEat > 0;
     const onTarget = target > 0 && Math.abs(mealKcalTotal - target) <= 25;
     return (
       <div>
         <SubHeader title={t('settings.meals')} onBack={() => setScreen('home')} t={t} />
         <p className="hint" style={{ marginTop: -4 }}>{t('settings.mealsHint')}</p>
+
+        <div className="settings-goal-card" style={{ marginBottom: 18 }}>
+          <div className="settings-list-row" style={{ padding: '2px 0 8px', margin: 0 }} onClick={toggleEatToSnack}>
+            <span className="settings-list-label">{t('settings.eatToSnack')}</span>
+            <button
+              type="button"
+              className={eatToSnack ? 'toggle-switch on' : 'toggle-switch'}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleEatToSnack();
+              }}
+              aria-pressed={eatToSnack}
+            >
+              <span className="toggle-switch-thumb" />
+            </button>
+          </div>
+          <p className="hint" style={{ margin: 0 }}>
+            {t(snacks.length > 0 ? 'settings.eatToSnackHint' : 'settings.eatToSnackNoSnack')}
+          </p>
+        </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           {mealOrder.map((key) => {
@@ -763,6 +816,11 @@ export default function Settings({
                   )}
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flex: 'none' }}>
                     <b style={{ fontSize: 13.5 }}>{Math.round(mealKcal[key] || 0)} kcal</b>
+                    {snack && eatGoesToSnack && (
+                      <span style={{ fontSize: 12, color: 'var(--acc)' }}>
+                        +{Math.round(todayEat / snacks.length)}
+                      </span>
+                    )}
                     <span style={{ fontSize: 12, color: 'var(--text-muted)', width: 34, textAlign: 'right' }}>{Math.round(pct)}%</span>
                     {snack && (
                       <button type="button" className="entry-icon-btn entry-delete-btn" style={{ width: 28, height: 28 }} onClick={() => removeSnack(key)} aria-label={t('planner.remove')}>
