@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mealBudgets } from './mealBudget.js';
+import { mealBudgets, workoutSnackProtein } from './mealBudget.js';
 import { macroTargets } from './macros.js';
 
 const MEALS = [
@@ -41,7 +41,7 @@ test('sans en-cas, la séance reste répartie sur tous les repas', () => {
 });
 
 const GRAMS = { protein_g: 160, fat_g: 80 };
-const macrosFor = (kcal) => macroTargets(kcal, GRAMS);
+const macrosFor = (kcal, extraProtein = 0) => macroTargets(kcal, GRAMS, { extraProtein });
 const round = (m) => ({ protein: Math.round(m.protein), carbs: Math.round(m.carbs), fat: Math.round(m.fat) });
 
 test('les macros du jour se répartissent selon la part de chaque repas', () => {
@@ -61,4 +61,22 @@ test('avec l’activité dans l’en-cas, la séance n’y ajoute que des glucid
   assert.deepEqual(by.snack, { protein: 16, carbs: 41 + 125, fat: 8 });
   const sum = (k) => Math.round(meals.reduce((s, m) => s + m.macroTargets[k], 0));
   assert.deepEqual({ protein: sum('protein'), carbs: sum('carbs'), fat: sum('fat') }, round(macrosFor(3500)));
+});
+
+test('30 g de protéines en plus dans l’en-cas, pris sur les glucides de la séance', () => {
+  // Séance 500 kcal : 30 g P (120 kcal) + 95 g G (380 kcal) dans l'en-cas.
+  const meals = mealBudgets(MEALS, 3500, { eatKcal: 500, eatToSnack: true, macrosFor, workoutProtein: 30 });
+  const by = Object.fromEntries(meals.map((m) => [m.key, round(m.macroTargets)]));
+  assert.deepEqual(by.snack, { protein: 16 + 30, carbs: 41 + 95, fat: 8 });
+  assert.deepEqual(by.dinner, { protein: 56, carbs: 144, fat: 28 });
+  const sum = (k) => Math.round(meals.reduce((s, m) => s + m.macroTargets[k], 0));
+  assert.equal(sum('protein'), 190);
+  // Les kcal ne bougent pas : 30 g de protéines remplacent 30 g de glucides.
+  assert.equal(Math.round(meals.find((m) => m.key === 'snack').budgetKcal), 800);
+});
+
+test('une petite séance ne paie pas plus de protéines qu’elle n’apporte de kcal', () => {
+  assert.equal(workoutSnackProtein(30, 80), 20);
+  assert.equal(workoutSnackProtein(30, 500), 30);
+  assert.equal(workoutSnackProtein(30, 0), 0);
 });

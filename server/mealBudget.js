@@ -20,8 +20,14 @@ const scale = (m, f) => ({ protein: m.protein * f, carbs: m.carbs * f, fat: m.fa
  * cible sans l'EAT, et l'en-cas reçoit en plus ce que l'EAT ajoute aux macros du jour. En grammes
  * (protéines et lipides fixes), cet ajout n'est que des glucides : la séance se recharge en
  * glucides dans l'en-cas, protéines et lipides restent étalés sur les repas comme prévu.
+ * `workoutProtein` ajoute des protéines à l'en-cas (30 g par exemple), prises sur ces glucides.
  */
-export function mealBudgets(meals, targetIntake, { eatKcal = 0, eatToSnack = false, macrosFor = null } = {}) {
+/** Les protéines ajoutées à l'en-cas un jour de séance : jamais plus que ce que la séance paie. */
+export function workoutSnackProtein(grams, eatKcal) {
+  return Math.max(0, Math.min(Number(grams) || 0, (Number(eatKcal) || 0) / 4));
+}
+
+export function mealBudgets(meals, targetIntake, { eatKcal = 0, eatToSnack = false, macrosFor = null, workoutProtein = 0 } = {}) {
   const snacks = meals.filter((m) => !MAIN_MEAL_KEYS.includes(m.key));
   const eat = Math.max(0, Number(eatKcal) || 0);
   const withMacros = (m, baseMacros, extra) => {
@@ -47,7 +53,9 @@ export function mealBudgets(meals, targetIntake, { eatKcal = 0, eatToSnack = fal
   const baseMacros = macrosFor ? macrosFor(base) : null;
   let snackExtra = null;
   if (macrosFor) {
-    const full = macrosFor(targetIntake);
+    // Le jour entier, avec les protéines de l'en-cas post-séance : elles arrivent dans l'en-cas,
+    // prises sur les glucides que la séance y aurait mis.
+    const full = macrosFor(targetIntake, workoutProtein);
     snackExtra = scale(
       { protein: full.protein - baseMacros.protein, carbs: full.carbs - baseMacros.carbs, fat: full.fat - baseMacros.fat },
       1 / snacks.length

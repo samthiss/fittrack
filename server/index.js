@@ -19,8 +19,8 @@ import { computeTdee, computeBmr, neatFromSteps, BMR_METHODS, ageFromBirthdate }
 import { grossKcalPerHour, netKcalPerHour } from './activityMets.js';
 import { bandFor, categoryFor, suggestedGoal, trend as vo2maxTrend } from './vo2maxReference.js';
 import { computeEnergyBalance as energyBalanceFor } from './energyBalance.js';
-import { macroTargets } from './macros.js';
-import { mealBudgets } from './mealBudget.js';
+import { macroTargets, usesGrams } from './macros.js';
+import { mealBudgets, workoutSnackProtein } from './mealBudget.js';
 import { rebalanceDebt, rebalancedSurplus, nextDayPayback, REBALANCE_MODES, REBALANCE_WINDOW_DAYS } from './rebalance.js';
 import webpush from 'web-push';
 import { buildRestDoneMessage, isValidRestSeconds, isWorthSending } from './restTimer.js';
@@ -454,6 +454,11 @@ function computeMacroTargets(targetIntake, profile) {
   return macroTargets(targetIntake, profile);
 }
 
+// Les macros du jour, protéines de l'en-cas post-séance comprises.
+function computeMacroTargetsFor(summary) {
+  return macroTargets(summary.targetIntake, summary.profile, { extraProtein: workoutProteinFor(summary) });
+}
+
 function getProfile(userId) {
   return db.prepare('SELECT * FROM profile WHERE user_id = ?').get(userId);
 }
@@ -499,8 +504,19 @@ function mealsWithBudget(summary) {
   return mealBudgets(mealsFor(summary.profile), summary.targetIntake, {
     eatKcal: summary.tdeeBreakdown?.eat || 0,
     eatToSnack: !!summary.profile.eat_to_snack,
-    macrosFor: (kcal) => computeMacroTargets(kcal, summary.profile),
+    macrosFor: (kcal, extraProtein = 0) => macroTargets(kcal, summary.profile, { extraProtein }),
+    workoutProtein: workoutProteinFor(summary),
   });
+}
+
+// Les protéines de l'en-cas post-séance : seulement quand l'activité va dans l'en-cas, qu'il y a
+// un en-cas, une séance, et des macros en grammes.
+function workoutProteinFor(summary) {
+  const { profile } = summary;
+  const eat = summary.tdeeBreakdown?.eat || 0;
+  if (!profile.eat_to_snack || !usesGrams(profile) || eat <= 0) return 0;
+  if (!mealsFor(profile).some((m) => !['breakfast', 'lunch', 'dinner'].includes(m.key))) return 0;
+  return workoutSnackProtein(profile.workout_snack_protein_g ?? 30, eat);
 }
 
 function computeSummary(userId, date, profileOverride) {
@@ -724,7 +740,7 @@ const REP_RANGE_KEYS = ['5-9', '8-12', '10-15', '15-20', 'Max'];
 const MAX_REST_SECONDS = 600;
 
 app.put('/api/profile', (req, res) => {
-  const { bmr, bmr_method, daily_movement_kcal, digestion_kcal, weight_kg, goal, goal_kcal, sex, birthdate, height_cm, body_fat_pct, manual_target_kcal, target_weight_kg, steps_per_day, protein_pct, carbs_pct, meal_shares, extra_snacks, default_water_ml, water_goal_ml, rest_by_reps, reminder_morning_at, reminder_evening_at, reminder_timezone, reminder_repeat, resting_hr, rebalance_surplus, rebalance_mode, eat_to_snack, protein_g, fat_g } = req.body;
+  const { bmr, bmr_method, daily_movement_kcal, digestion_kcal, weight_kg, goal, goal_kcal, sex, birthdate, height_cm, body_fat_pct, manual_target_kcal, target_weight_kg, steps_per_day, protein_pct, carbs_pct, meal_shares, extra_snacks, default_water_ml, water_goal_ml, rest_by_reps, reminder_morning_at, reminder_evening_at, reminder_timezone, reminder_repeat, resting_hr, rebalance_surplus, rebalance_mode, eat_to_snack, workout_snack_protein_g, protein_g, fat_g } = req.body;
 
   if (goal !== undefined && !GOALS.includes(goal)) {
     return res.status(400).json({ error: 'goal invalide' });
@@ -798,6 +814,10 @@ app.put('/api/profile', (req, res) => {
     body_fat_pct: body_fat_pct !== undefined ? body_fat_pct : current.body_fat_pct,
     resting_hr: resting_hr !== undefined ? (resting_hr === null ? null : Number(resting_hr)) : current.resting_hr,
     rebalance_surplus: rebalance_surplus !== undefined ? (rebalance_surplus ? 1 : 0) : current.rebalance_surplus || 0,
+    workout_snack_protein_g:
+      workout_snack_protein_g !== undefined && Number.isFinite(Number(workout_snack_protein_g))
+        ? Math.min(150, Math.max(0, Number(workout_snack_protein_g)))
+        : current.workout_snack_protein_g ?? 30,
     eat_to_snack: eat_to_snack !== undefined ? (eat_to_snack ? 1 : 0) : current.eat_to_snack || 0,
     rebalance_mode: REBALANCE_MODES.includes(rebalance_mode) ? rebalance_mode : current.rebalance_mode || 'spread',
     protein_g: protein_g !== undefined ? (protein_g === null ? null : Number(protein_g)) : current.protein_g,
@@ -827,7 +847,7 @@ app.put('/api/profile', (req, res) => {
      sex = ?, birthdate = ?, height_cm = ?, body_fat_pct = ?, manual_target_kcal = ?, target_weight_kg = ?, steps_per_day = ?,
      protein_pct = ?, carbs_pct = ?, meal_shares = ?, extra_snacks = ?, default_water_ml = ?, water_goal_ml = ?,
      reminder_morning_at = ?, reminder_evening_at = ?, reminder_timezone = ?, reminder_repeat = ?,
-     rest_by_reps = ?, resting_hr = ?, rebalance_surplus = ?, rebalance_mode = ?, eat_to_snack = ?, protein_g = ?, fat_g = ?
+     rest_by_reps = ?, resting_hr = ?, rebalance_surplus = ?, rebalance_mode = ?, eat_to_snack = ?, workout_snack_protein_g = ?, protein_g = ?, fat_g = ?
      WHERE user_id = ?`
   ).run(
     next.bmr,
@@ -859,6 +879,7 @@ app.put('/api/profile', (req, res) => {
     next.rebalance_surplus,
     next.rebalance_mode,
     next.eat_to_snack,
+    next.workout_snack_protein_g,
     next.protein_g,
     next.fat_g,
     req.userId
@@ -3281,7 +3302,7 @@ app.get('/api/dashboard', (req, res) => {
     consumed.fat += l.fat;
   }
 
-  const macroTargets = computeMacroTargets(summary.targetIntake, summary.profile);
+  const macroTargets = computeMacroTargetsFor(summary);
   const weeklyAvg = weeklyAvgNutrients(req.userId, date);
   const micros = buildMicroList(NUTRIENT_KEYS, (key) =>
     MICRO_REFERENCE[key]?.weeklyAvg ? weeklyAvg[key] : consumed[key]

@@ -274,6 +274,7 @@ export default function Settings({
   // L'activité du jour va dans l'en-cas : les repas se répartissent alors la cible sans l'EAT, et
   // l'en-cas reçoit les kcal des séances en plus de sa part (voir server/mealBudget.js).
   const [eatToSnack, setEatToSnack] = useState(false);
+  const [workoutProtein, setWorkoutProtein] = useState(30);
   const mealOrder = orderedMealKeys(snacks);
   const todayEat = summary?.tdeeBreakdown?.eat || 0;
   const mealsBase = (on, snackCount) =>
@@ -296,6 +297,7 @@ export default function Settings({
       const snackList = parseSnackConfig(profile);
       const shares = parseMealShares(profile, snackList);
       setEatToSnack(!!profile.eat_to_snack);
+      setWorkoutProtein(profile.workout_snack_protein_g ?? 30);
       const target = Math.max(0, (summary.targetIntake || 0) - (profile.eat_to_snack && snackList.length > 0 ? summary.tdeeBreakdown?.eat || 0 : 0));
       const next = {};
       for (const key of ['breakfast', 'lunch', 'dinner', ...snackList.map((s) => s.key)]) next[key] = Math.round(target * (shares[key] ?? 0));
@@ -343,7 +345,7 @@ export default function Settings({
           : extraPayload
         : [{ key: 'snack', removed: true }, ...extraPayload];
 
-      await onSaveProfile({ meal_shares: shares, extra_snacks, eat_to_snack: eatToSnack });
+      await onSaveProfile({ meal_shares: shares, extra_snacks, eat_to_snack: eatToSnack, workout_snack_protein_g: Number(workoutProtein) || 0 });
       // Stay on this screen (rather than jumping back to Réglages) so adjustments can keep going.
       setMealsSaved(true);
       setTimeout(() => setMealsSaved(false), 2500);
@@ -793,6 +795,23 @@ export default function Settings({
           <p className="hint" style={{ margin: 0 }}>
             {t(snacks.length > 0 ? 'settings.eatToSnackHint' : 'settings.eatToSnackNoSnack')}
           </p>
+          {eatToSnack && snacks.length > 0 && (
+            <div className="tdee-input-row" style={{ marginTop: 10 }}>
+              <span className="settings-list-label">{t('settings.workoutProtein')}</span>
+              <div className="search-input-row tdee-field">
+                <input
+                  type="number"
+                  min="0"
+                  max="150"
+                  step="5"
+                  className="search-input"
+                  value={workoutProtein}
+                  onChange={(e) => setWorkoutProtein(e.target.value)}
+                />
+                <span className="unit">g</span>
+              </div>
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -850,6 +869,7 @@ export default function Settings({
                     snackCount: snacks.length,
                     isSnack: !!snack,
                     profile,
+                    workoutProtein: Number(workoutProtein) || 0,
                   });
                   return (
                     <div className="hint" style={{ margin: '6px 0 0', fontSize: 12 }}>

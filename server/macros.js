@@ -17,9 +17,12 @@ export function usesGrams(profile) {
   return profile?.protein_g != null && profile?.fat_g != null;
 }
 
-export function macroTargets(targetIntake, profile) {
+// `extraProtein` : des protéines en plus des grammes fixés, un jour de séance (l'en-cas
+// post-entraînement, voir mealBudget.js). Elles se prennent sur les glucides, pas en plus de la
+// cible. Sans effet en pourcentages, où tout suit déjà la cible.
+export function macroTargets(targetIntake, profile, { extraProtein = 0 } = {}) {
   if (usesGrams(profile)) {
-    const protein = Number(profile.protein_g) || 0;
+    const protein = (Number(profile.protein_g) || 0) + Math.max(0, Number(extraProtein) || 0);
     const fat = Number(profile.fat_g) || 0;
     // Jamais négatif : une cible trop basse pour les protéines et les lipides demandés laisse
     // simplement zéro glucide, l'écran dit alors que ça ne tient pas.

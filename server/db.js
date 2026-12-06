@@ -917,6 +917,10 @@ if (!profileCols2.includes('rebalance_mode')) {
 if (!profileCols2.includes('eat_to_snack')) {
   db.exec(`ALTER TABLE profile ADD COLUMN eat_to_snack INTEGER NOT NULL DEFAULT 0`);
 }
+// Les protéines ajoutées à l'en-cas un jour de séance, prises sur ses glucides (voir mealBudget.js).
+if (!profileCols2.includes('workout_snack_protein_g')) {
+  db.exec(`ALTER TABLE profile ADD COLUMN workout_snack_protein_g REAL NOT NULL DEFAULT 30`);
+}
 // Protéines et lipides en grammes fixes, les glucides prenant le reste (voir server/macros.js).
 // NULL garde la répartition en pourcentages de protein_pct / carbs_pct.
 if (!profileCols2.includes('protein_g')) {
