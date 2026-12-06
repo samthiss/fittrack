@@ -6205,3 +6205,10 @@ h1 {
   color: var(--text-muted);
 }
 
+
+/* L'objectif du repas à côté de ce qui est mangé, en plus discret. */
+.meal-summary-target {
+  color: var(--text-muted, var(--dim));
+  font-weight: 500;
+  font-size: 0.8em;
+}

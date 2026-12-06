@@ -276,7 +276,7 @@ export default function Settings({
   const [eatToSnack, setEatToSnack] = useState(false);
   const [workoutProtein, setWorkoutProtein] = useState(30);
   const mealOrder = orderedMealKeys(snacks);
-  const todayEat = summary?.tdeeBreakdown?.eat || 0;
+  const todayEat = summary?.workoutKcal || 0;
   const mealsBase = (on, snackCount) =>
     Math.max(0, (summary?.targetIntake || 0) - (on && snackCount > 0 ? todayEat : 0));
 
@@ -298,7 +298,7 @@ export default function Settings({
       const shares = parseMealShares(profile, snackList);
       setEatToSnack(!!profile.eat_to_snack);
       setWorkoutProtein(profile.workout_snack_protein_g ?? 30);
-      const target = Math.max(0, (summary.targetIntake || 0) - (profile.eat_to_snack && snackList.length > 0 ? summary.tdeeBreakdown?.eat || 0 : 0));
+      const target = Math.max(0, (summary.targetIntake || 0) - (profile.eat_to_snack && snackList.length > 0 ? summary.workoutKcal || 0 : 0));
       const next = {};
       for (const key of ['breakfast', 'lunch', 'dinner', ...snackList.map((s) => s.key)]) next[key] = Math.round(target * (shares[key] ?? 0));
       setSnacks(snackList);

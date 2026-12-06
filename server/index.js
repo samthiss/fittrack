@@ -502,7 +502,7 @@ function durationFromDistance(userId, type, distanceM) {
 // demande (voir mealBudget.js), sinon chaque repas a sa part de la cible.
 function mealsWithBudget(summary) {
   return mealBudgets(mealsFor(summary.profile), summary.targetIntake, {
-    eatKcal: summary.tdeeBreakdown?.eat || 0,
+    eatKcal: summary.workoutKcal || 0,
     eatToSnack: !!summary.profile.eat_to_snack,
     macrosFor: (kcal, extraProtein = 0) => macroTargets(kcal, summary.profile, { extraProtein }),
     workoutProtein: workoutProteinFor(summary),
@@ -513,7 +513,7 @@ function mealsWithBudget(summary) {
 // un en-cas, une séance, et des macros en grammes.
 function workoutProteinFor(summary) {
   const { profile } = summary;
-  const eat = summary.tdeeBreakdown?.eat || 0;
+  const eat = summary.workoutKcal || 0;
   if (!profile.eat_to_snack || !usesGrams(profile) || eat <= 0) return 0;
   if (!mealsFor(profile).some((m) => !['breakfast', 'lunch', 'dinner'].includes(m.key))) return 0;
   return workoutSnackProtein(profile.workout_snack_protein_g ?? 30, eat);
@@ -605,9 +605,19 @@ function computePlainSummary(userId, date, profileOverride) {
   // regardless of today's activities until the user clears it back to automatic.
   if (profile.manual_target_kcal != null) targetIntake = profile.manual_target_kcal;
 
+  // Ce que les séances du jour ajoutent à la cible : l'EAT, plus la digestion qu'il entraîne (le
+  // TEF suit l'apport). C'est ce que l'en-cas reçoit quand l'activité y va — sans quoi le
+  // déjeuner gagnerait ~10 % de la séance. Une cible épinglée ne bouge pas avec l'activité : rien
+  // à donner à l'en-cas.
+  const workoutKcal =
+    profile.manual_target_kcal != null || activitiesKcal <= 0
+      ? 0
+      : Math.max(0, tdee - computeTdee(profile, { activitiesKcal: 0 }).total);
+
   return {
     date,
     profile,
+    workoutKcal,
     activities: logs,
     activitiesKcal,
     tdee,

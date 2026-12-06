@@ -376,19 +376,31 @@ export default function MealDetail({
         </div>
         <div className="meal-summary-macros">
           <div className="meal-summary-macro">
-            <b style={{ color: 'var(--macro-protein)' }}>{Math.round(consumed.protein)}g</b>
+            <b style={{ color: 'var(--macro-protein)' }}>
+              {Math.round(consumed.protein)}
+              {macroTargets && <span className="meal-summary-target"> / {Math.round(macroTargets.protein || 0)}</span>}g
+            </b>
             <span>{t('nutrient.protein')}</span>
           </div>
           <div className="meal-summary-macro">
-            <b style={{ color: 'var(--macro-carb)' }}>{Math.round(consumed.carbs)}g</b>
+            <b style={{ color: 'var(--macro-carb)' }}>
+              {Math.round(consumed.carbs)}
+              {macroTargets && <span className="meal-summary-target"> / {Math.round(macroTargets.carbs || 0)}</span>}g
+            </b>
             <span>{t('nutrient.carbs')}</span>
           </div>
           <div className="meal-summary-macro">
-            <b style={{ color: 'var(--macro-fat)' }}>{Math.round(consumed.fat)}g</b>
+            <b style={{ color: 'var(--macro-fat)' }}>
+              {Math.round(consumed.fat)}
+              {macroTargets && <span className="meal-summary-target"> / {Math.round(macroTargets.fat || 0)}</span>}g
+            </b>
             <span>{t('nutrient.fat')}</span>
           </div>
           <div className="meal-summary-macro">
-            <b style={{ color: 'var(--macro-fiber)' }}>{Math.round(consumed.fiber)}g</b>
+            <b style={{ color: 'var(--macro-fiber)' }}>
+              {Math.round(consumed.fiber)}
+              {macroTargets && <span className="meal-summary-target"> / {Math.round(macroTargets.fiber || 0)}</span>}g
+            </b>
             <span>{t('nutrient.fiber')}</span>
           </div>
         </div>
