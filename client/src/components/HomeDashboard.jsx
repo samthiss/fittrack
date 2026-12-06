@@ -335,23 +335,30 @@ export default function HomeDashboard({
             </span>
             <div className="meal-card-body">
               <div className="meal-card-title">{mealTitle(m.key, m.label, t)}</div>
-              <div className="meal-card-kcal">{Math.round(m.consumedKcal)} kcal</div>
+              <div className="meal-card-kcal">
+                {Math.round(m.consumedKcal)}
+                {m.budgetKcal > 0 && <span className="meal-card-target"> / {Math.round(m.budgetKcal)}</span>} kcal
+              </div>
               <div className="meal-card-macros">
                 <span>
                   <i style={{ background: 'var(--macro-protein)' }} />
-                  {Math.round(m.consumedProtein || 0)}g
+                  {Math.round(m.consumedProtein || 0)}
+                  {m.macroTargets && <span className="meal-card-target">/{Math.round(m.macroTargets.protein || 0)}</span>}g
                 </span>
                 <span>
                   <i style={{ background: 'var(--macro-carb)' }} />
-                  {Math.round(m.consumedCarbs || 0)}g
+                  {Math.round(m.consumedCarbs || 0)}
+                  {m.macroTargets && <span className="meal-card-target">/{Math.round(m.macroTargets.carbs || 0)}</span>}g
                 </span>
                 <span>
                   <i style={{ background: 'var(--macro-fat)' }} />
-                  {Math.round(m.consumedFat || 0)}g
+                  {Math.round(m.consumedFat || 0)}
+                  {m.macroTargets && <span className="meal-card-target">/{Math.round(m.macroTargets.fat || 0)}</span>}g
                 </span>
                 <span>
                   <i style={{ background: 'var(--macro-fiber)' }} />
-                  {Math.round(m.consumedFiber || 0)}g
+                  {Math.round(m.consumedFiber || 0)}
+                  {m.macroTargets && <span className="meal-card-target">/{Math.round(m.macroTargets.fiber || 0)}</span>}g
                 </span>
               </div>
             </div>

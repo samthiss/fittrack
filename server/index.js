@@ -3324,6 +3324,7 @@ app.get('/api/dashboard', (req, res) => {
       key: m.key,
       label: m.label,
       budgetKcal: m.budgetKcal,
+      macroTargets: m.macroTargets,
       consumedKcal: mealTotals.kcal,
       consumedProtein: mealTotals.protein,
       consumedCarbs: mealTotals.carbs,

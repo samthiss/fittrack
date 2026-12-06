@@ -2239,11 +2239,22 @@ textarea.wide {
 
 .meal-card-macros {
   display: flex;
-  gap: 9px;
+  flex-wrap: wrap;
+  gap: 4px 9px;
   margin-top: 5px;
   font-size: 11px;
   color: var(--text-secondary, var(--dim));
   font-variant-numeric: tabular-nums;
+}
+
+/* L'objectif à côté de ce qui est mangé : plus discret, c'est le repère, pas le chiffre. */
+.meal-card-target {
+  color: var(--text-muted, var(--dim));
+  opacity: 0.75;
+}
+
+.meal-card-macros .meal-card-target {
+  display: inline;
 }
 
 .meal-card-macros span {
