@@ -42,6 +42,7 @@ export const api = {
 
   getActivityTypes: () => request('/activity-types'),
   getProfile: () => request('/profile'),
+  resetRebalance: () => request('/rebalance/reset', { method: 'POST' }),
   updateProfile: (data) =>
     request('/profile', { method: 'PUT', body: JSON.stringify(data) }),
   getActivities: (date) => request(`/activities?date=${date}`),

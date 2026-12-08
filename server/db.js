@@ -921,6 +921,10 @@ if (!profileCols2.includes('eat_to_snack')) {
 if (!profileCols2.includes('workout_snack_protein_g')) {
   db.exec(`ALTER TABLE profile ADD COLUMN workout_snack_protein_g REAL NOT NULL DEFAULT 30`);
 }
+// Remise à zéro du rééquilibrage : les jours avant cette date ne comptent plus dans l'écart.
+if (!profileCols2.includes('rebalance_since')) {
+  db.exec(`ALTER TABLE profile ADD COLUMN rebalance_since TEXT`);
+}
 // Protéines et lipides en grammes fixes, les glucides prenant le reste (voir server/macros.js).
 // NULL garde la répartition en pourcentages de protein_pct / carbs_pct.
 if (!profileCols2.includes('protein_g')) {

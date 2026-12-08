@@ -244,7 +244,7 @@ export default function MealDetail({
 
   if (!meal) return null;
   const { key: mealKey, label: mealLabelText, budgetKcal, consumed, macroTargets, entries } = meal;
-  const mealTitle = mealLabel(mealKey, mealLabelText, t);
+  const mealTitle = meal.orphan ? t('meal.orphan') : mealLabel(mealKey, mealLabelText, t);
   const groups = groupEntries(entries);
   const viewingEntry = viewingEntryId ? entries.find((e) => e.id === viewingEntryId) : null;
 
@@ -544,10 +544,13 @@ export default function MealDetail({
         </>
       )}
 
+      {meal.orphan && <p className="hint">{t('meal.orphanHint')}</p>}
+      {!meal.orphan && (
       <button type="button" className="meal-add-cta" onClick={() => setShowAdd(true)}>
         <Icon name="plus" size={20} />
         {t('meal.add')}
       </button>
+      )}
 
       {showAdd && (
         <div className="modal-overlay">

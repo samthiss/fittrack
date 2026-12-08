@@ -519,6 +519,17 @@ function workoutProteinFor(summary) {
   return workoutSnackProtein(profile.workout_snack_protein_g ?? 30, eat);
 }
 
+// Les repas d'un jour qui ont des aliments mais ne sont plus dans la configuration — un en-cas
+// supprimé dans Repas du jour. Leurs aliments comptent toujours dans les kcal du jour : sans
+// cette liste, ils comptaient sans être visibles, donc sans pouvoir être supprimés.
+const ORPHAN_ZERO_MACROS = { protein: 0, carbs: 0, fat: 0, fiber: 0 };
+function orphanMeals(profile, mealKeysWithFood) {
+  const configured = new Set(mealsFor(profile).map((m) => m.key));
+  return [...new Set(mealKeysWithFood)]
+    .filter((k) => !configured.has(k))
+    .map((key) => ({ key, label: 'Repas retiré', share: 0, budgetKcal: 0, macroTargets: ORPHAN_ZERO_MACROS, orphan: true }));
+}
+
 function computeSummary(userId, date, profileOverride) {
   const summary = computePlainSummary(userId, date, profileOverride);
   const { profile } = summary;
@@ -551,10 +562,13 @@ const MAIN_MEALS = ['breakfast', 'lunch', 'dinner'];
 
 function pastDaysOver(userId, date, profileOverride) {
   const days = [];
+  // Après une remise à zéro, les jours d'avant ne comptent plus.
+  const since = (profileOverride || getProfile(userId)).rebalance_since || null;
   for (let back = REBALANCE_WINDOW_DAYS; back >= 1; back -= 1) {
     const d = new Date(`${date}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() - back);
     const day = d.toISOString().slice(0, 10);
+    if (since && day < since) continue;
     const intake = dayIntake(userId, day);
     if (!intake.anyLogged) continue;
     // Un jour compte dès que les trois repas principaux sont remplis : un en-cas sauté est
@@ -749,6 +763,13 @@ const SEX_OPTIONS = ['male', 'female', 'other'];
 const REP_RANGE_KEYS = ['5-9', '8-12', '10-15', '15-20', 'Max'];
 const MAX_REST_SECONDS = 600;
 
+// Remettre le rééquilibrage à zéro : les écarts des jours passés sont oubliés, seuls comptent les
+// jours à partir d'aujourd'hui. Rien n'est effacé du journal.
+app.post('/api/rebalance/reset', (req, res) => {
+  db.prepare('UPDATE profile SET rebalance_since = ? WHERE user_id = ?').run(todayStr(), req.userId);
+  res.json(getProfile(req.userId));
+});
+
 app.put('/api/profile', (req, res) => {
   const { bmr, bmr_method, daily_movement_kcal, digestion_kcal, weight_kg, goal, goal_kcal, sex, birthdate, height_cm, body_fat_pct, manual_target_kcal, target_weight_kg, steps_per_day, protein_pct, carbs_pct, meal_shares, extra_snacks, default_water_ml, water_goal_ml, rest_by_reps, reminder_morning_at, reminder_evening_at, reminder_timezone, reminder_repeat, resting_hr, rebalance_surplus, rebalance_mode, eat_to_snack, workout_snack_protein_g, protein_g, fat_g } = req.body;
 
@@ -894,6 +915,15 @@ app.put('/api/profile', (req, res) => {
     next.fat_g,
     req.userId
   );
+
+  // Un repas retiré (en-cas supprimé) emporte ses aliments récurrents : sinon le planning les
+  // garderait pour un repas qui n'existe plus.
+  if (extra_snacks !== undefined) {
+    const stillThere = mealsFor(getProfile(req.userId)).map((m) => m.key);
+    db.prepare(
+      `DELETE FROM meal_plan_entries WHERE user_id = ? AND meal NOT IN (${stillThere.map(() => '?').join(', ')})`
+    ).run(req.userId, ...stillThere);
+  }
 
   // One snapshot per save (not per day) — profileAsOf() below picks the latest one at or before
   // a given date, so "Semaine passée" judges against the targets that were live that week.
@@ -3339,7 +3369,7 @@ app.get('/api/dashboard', (req, res) => {
     microSources.caffeine = [...microSources.caffeine, ...drinkSources].sort((a, b) => b.value - a.value);
   }
 
-  const meals = mealsWithBudget(summary).map((m) => {
+  const meals = [...mealsWithBudget(summary), ...orphanMeals(summary.profile, logs.map((l) => l.meal))].map((m) => {
     const mealLogs = logs.filter((l) => l.meal === m.key);
     const mealTotals = mealLogs.reduce(
       (acc, l) => ({
@@ -3356,6 +3386,7 @@ app.get('/api/dashboard', (req, res) => {
       label: m.label,
       budgetKcal: m.budgetKcal,
       macroTargets: m.macroTargets,
+      orphan: !!m.orphan,
       consumedKcal: mealTotals.kcal,
       consumedProtein: mealTotals.protein,
       consumedCarbs: mealTotals.carbs,
@@ -3504,7 +3535,11 @@ app.get('/api/today-report', (req, res) => {
 app.get('/api/meals/:key', (req, res) => {
   const date = req.query.date || todayStr();
   const summary = computeSummary(req.userId, date);
-  const mealDef = mealsWithBudget(summary).find((m) => m.key === req.params.key);
+  const loggedKeys = db
+    .prepare('SELECT DISTINCT meal FROM food_logs WHERE user_id = ? AND date = ?')
+    .all(req.userId, date)
+    .map((r) => r.meal);
+  const mealDef = [...mealsWithBudget(summary), ...orphanMeals(summary.profile, loggedKeys)].find((m) => m.key === req.params.key);
   if (!mealDef) return res.status(404).json({ error: 'repas inconnu' });
 
   const entries = db
@@ -3530,6 +3565,7 @@ app.get('/api/meals/:key', (req, res) => {
     key: mealDef.key,
     label: mealDef.label,
     budgetKcal: mealDef.budgetKcal,
+    orphan: !!mealDef.orphan,
     consumed,
     macroTargets,
     entries,
@@ -4572,7 +4608,13 @@ const WEEKDAY_TO_PLAN_DAY = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 app.post('/api/meal-plan/apply-to-journal', (req, res) => {
   const date = req.body.date || todayStr();
   const planDay = WEEKDAY_TO_PLAN_DAY[new Date(`${date}T00:00:00Z`).getUTCDay()];
-  const planEntries = db.prepare('SELECT * FROM meal_plan_entries WHERE user_id = ? AND day = ?').all(req.userId, planDay);
+  // Seulement les repas qui existent encore : un en-cas supprimé laissait ses aliments récurrents
+  // s'ajouter chaque jour à un repas invisible, comptés dans les kcal sans pouvoir être retirés.
+  const configuredMeals = new Set(mealsFor(getProfile(req.userId)).map((m) => m.key));
+  const planEntries = db
+    .prepare('SELECT * FROM meal_plan_entries WHERE user_id = ? AND day = ?')
+    .all(req.userId, planDay)
+    .filter((e) => configuredMeals.has(e.meal));
 
   // Checked once up front (not per plan-entry) — a meal can now hold several items, and
   // logging the first one shouldn't make the check think the meal is "already logged" and
@@ -4809,6 +4851,16 @@ function startReminderScheduler() {
 }
 
 const PORT = process.env.PORT || 4000;
+// Au démarrage, les aliments récurrents restés sur un repas supprimé avant ce correctif : ils
+// s'ajoutaient chaque jour à un repas invisible. Les retirer du planning arrête ça.
+for (const { user_id } of db.prepare('SELECT user_id FROM profile').all()) {
+  const keep = mealsFor(getProfile(user_id)).map((m) => m.key);
+  const removed = db
+    .prepare(`DELETE FROM meal_plan_entries WHERE user_id = ? AND meal NOT IN (${keep.map(() => '?').join(', ')})`)
+    .run(user_id, ...keep).changes;
+  if (removed > 0) console.log(`Planning : ${removed} aliment(s) récurrent(s) d'un repas supprimé retiré(s) (user ${user_id})`);
+}
+
 app.listen(PORT, () => {
   console.log(`FitTrack server listening on http://localhost:${PORT}`);
   runDailyNutrientEstimation();

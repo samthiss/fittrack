@@ -412,6 +412,10 @@ function MainApp({ onLogout, account }) {
           {view === 'journal' && !selectedMeal && (
             <HomeDashboard
               dashboard={dashboard}
+              onResetRebalance={async () => {
+                await api.resetRebalance();
+                await refreshDashboard();
+              }}
               date={date}
               onPrevDay={handlePrevDay}
               onNextDay={handleNextDay}

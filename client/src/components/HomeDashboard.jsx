@@ -58,6 +58,7 @@ export default function HomeDashboard({
   supplements,
   onOpenSupplements,
   onToggleSupplement,
+  onResetRebalance,
 }) {
   const { t, lang } = useLanguage();
   const [supplementError, setSupplementError] = useState('');
@@ -218,6 +219,18 @@ export default function HomeDashboard({
                 .replace('{debt}', rebalance.debt)}
             </p>
           )}
+          {rebalance && rebalance.debt > 0 && onResetRebalance && (
+            <button
+              type="button"
+              className="report-link"
+              style={{ marginTop: 4 }}
+              onClick={() => {
+                if (window.confirm(t('home.rebalanceResetConfirm'))) onResetRebalance();
+              }}
+            >
+              {t('home.rebalanceReset')}
+            </button>
+          )}
         </>
       )}
 
@@ -334,7 +347,7 @@ export default function HomeDashboard({
               <Icon name={MEAL_ICONS[m.key] || 'utensils'} size={21} />
             </span>
             <div className="meal-card-body">
-              <div className="meal-card-title">{mealTitle(m.key, m.label, t)}</div>
+              <div className="meal-card-title">{m.orphan ? t('meal.orphan') : mealTitle(m.key, m.label, t)}</div>
               <div className="meal-card-kcal">
                 {Math.round(m.consumedKcal)}
                 {m.budgetKcal > 0 && <span className="meal-card-target"> / {Math.round(m.budgetKcal)}</span>} kcal
@@ -362,6 +375,7 @@ export default function HomeDashboard({
                 </span>
               </div>
             </div>
+            {!m.orphan && (
             <button
               type="button"
               className="meal-add-btn"
@@ -372,6 +386,7 @@ export default function HomeDashboard({
             >
               <Icon name="plus" size={22} color="var(--text-on-accent)" />
             </button>
+            )}
           </div>
         ))}
       </div>
