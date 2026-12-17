@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mealBudgets, mealsForDay, workoutSnackProtein } from './mealBudget.js';
+import { mealBudgets, workoutSnackProtein } from './mealBudget.js';
 import { macroTargets } from './macros.js';
 
 const MEALS = [
@@ -79,15 +79,4 @@ test('une petite séance ne paie pas plus de protéines qu’elle n’apporte de
   assert.equal(workoutSnackProtein(30, 80), 20);
   assert.equal(workoutSnackProtein(30, 500), 30);
   assert.equal(workoutSnackProtein(30, 0), 0);
-});
-
-test('un jour sans activité, l’en-cas disparaît et sa part va aux trois repas', () => {
-  const day = mealsForDay(MEALS, false);
-  assert.deepEqual(day.map((m) => m.key), ['breakfast', 'lunch', 'dinner']);
-  assert.ok(Math.abs(day.reduce((s, m) => s + m.share, 0) - 1) < 1e-9);
-  assert.deepEqual(byKey(mealBudgets(day, 3000)), { breakfast: 667, lunch: 1167, dinner: 1167 });
-});
-
-test('un jour avec activité garde l’en-cas', () => {
-  assert.deepEqual(mealsForDay(MEALS, true), MEALS);
 });

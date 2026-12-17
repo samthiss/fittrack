@@ -20,7 +20,7 @@ import { grossKcalPerHour, netKcalPerHour } from './activityMets.js';
 import { bandFor, categoryFor, suggestedGoal, trend as vo2maxTrend } from './vo2maxReference.js';
 import { computeEnergyBalance as energyBalanceFor } from './energyBalance.js';
 import { macroTargets, usesGrams } from './macros.js';
-import { mealBudgets, mealsForDay, workoutSnackProtein } from './mealBudget.js';
+import { mealBudgets, workoutSnackProtein } from './mealBudget.js';
 import { rebalanceDebt, rebalancedSurplus, nextDayPayback, REBALANCE_MODES, REBALANCE_WINDOW_DAYS } from './rebalance.js';
 import webpush from 'web-push';
 import { buildRestDoneMessage, isValidRestSeconds, isWorthSending } from './restTimer.js';
@@ -500,13 +500,8 @@ function durationFromDistance(userId, type, distanceM) {
 
 // Les repas du jour avec leur budget : les kcal des séances vont dans l'en-cas si le profil le
 // demande (voir mealBudget.js), sinon chaque repas a sa part de la cible.
-// Les repas d'un jour : sans activité ce jour-là, pas d'en-cas (voir mealsForDay).
-function dayMealsFor(summary) {
-  return mealsForDay(mealsFor(summary.profile), (summary.activities || []).length > 0);
-}
-
 function mealsWithBudget(summary) {
-  return mealBudgets(dayMealsFor(summary), summary.targetIntake, {
+  return mealBudgets(mealsFor(summary.profile), summary.targetIntake, {
     eatKcal: summary.workoutKcal || 0,
     eatToSnack: !!summary.profile.eat_to_snack,
     macrosFor: (kcal, extraProtein = 0) => macroTargets(kcal, summary.profile, { extraProtein }),
@@ -528,18 +523,11 @@ function workoutProteinFor(summary) {
 // supprimé dans Repas du jour. Leurs aliments comptent toujours dans les kcal du jour : sans
 // cette liste, ils comptaient sans être visibles, donc sans pouvoir être supprimés.
 const ORPHAN_ZERO_MACROS = { protein: 0, carbs: 0, fat: 0, fiber: 0 };
-// Un en-cas qui a des aliments un jour sans activité (activité retirée après coup) reste visible
-// sous son nom, sans budget, pour que ses aliments puissent être vus et retirés.
-function orphanMeals(summary, mealKeysWithFood) {
-  const configured = mealsFor(summary.profile);
-  const today = new Set(dayMealsFor(summary).map((m) => m.key));
+function orphanMeals(profile, mealKeysWithFood) {
+  const configured = new Set(mealsFor(profile).map((m) => m.key));
   return [...new Set(mealKeysWithFood)]
-    .filter((k) => !today.has(k))
-    .map((key) => {
-      const hidden = configured.find((m) => m.key === key);
-      if (hidden) return { key, label: hidden.label, share: 0, budgetKcal: 0, macroTargets: ORPHAN_ZERO_MACROS };
-      return { key, label: 'Repas retiré', share: 0, budgetKcal: 0, macroTargets: ORPHAN_ZERO_MACROS, orphan: true };
-    });
+    .filter((k) => !configured.has(k))
+    .map((key) => ({ key, label: 'Repas retiré', share: 0, budgetKcal: 0, macroTargets: ORPHAN_ZERO_MACROS, orphan: true }));
 }
 
 function computeSummary(userId, date, profileOverride) {
@@ -675,8 +663,7 @@ function computeEnergyBalance(userId, date, summary) {
       .map((r) => r.meal)
   );
   // Every configured meal, including any custom en-cas — skipping one leaves the day forecast.
-  // Un jour sans activité n'a pas d'en-cas : il ne manque pas pour que la journée soit complète.
-  const allMeals = dayMealsFor(summary).map((m) => m.key);
+  const allMeals = mealsFor(summary.profile).map((m) => m.key);
   const mealsLogged = allMeals.filter((k) => loggedMeals.has(k)).length;
   const complete = allMeals.length > 0 && mealsLogged === allMeals.length;
 
@@ -3382,7 +3369,7 @@ app.get('/api/dashboard', (req, res) => {
     microSources.caffeine = [...microSources.caffeine, ...drinkSources].sort((a, b) => b.value - a.value);
   }
 
-  const meals = [...mealsWithBudget(summary), ...orphanMeals(summary, logs.map((l) => l.meal))].map((m) => {
+  const meals = [...mealsWithBudget(summary), ...orphanMeals(summary.profile, logs.map((l) => l.meal))].map((m) => {
     const mealLogs = logs.filter((l) => l.meal === m.key);
     const mealTotals = mealLogs.reduce(
       (acc, l) => ({
@@ -3552,7 +3539,7 @@ app.get('/api/meals/:key', (req, res) => {
     .prepare('SELECT DISTINCT meal FROM food_logs WHERE user_id = ? AND date = ?')
     .all(req.userId, date)
     .map((r) => r.meal);
-  const mealDef = [...mealsWithBudget(summary), ...orphanMeals(summary, loggedKeys)].find((m) => m.key === req.params.key);
+  const mealDef = [...mealsWithBudget(summary), ...orphanMeals(summary.profile, loggedKeys)].find((m) => m.key === req.params.key);
   if (!mealDef) return res.status(404).json({ error: 'repas inconnu' });
 
   const entries = db
@@ -4623,9 +4610,7 @@ app.post('/api/meal-plan/apply-to-journal', (req, res) => {
   const planDay = WEEKDAY_TO_PLAN_DAY[new Date(`${date}T00:00:00Z`).getUTCDay()];
   // Seulement les repas qui existent encore : un en-cas supprimé laissait ses aliments récurrents
   // s'ajouter chaque jour à un repas invisible, comptés dans les kcal sans pouvoir être retirés.
-  // Un jour sans activité n'a pas d'en-cas : ses aliments récurrents attendent qu'une activité
-  // soit ajoutée (le repas n'est pas marqué appliqué, il le sera au prochain passage).
-  const configuredMeals = new Set(dayMealsFor(computePlainSummary(req.userId, date)).map((m) => m.key));
+  const configuredMeals = new Set(mealsFor(getProfile(req.userId)).map((m) => m.key));
   const planEntries = db
     .prepare('SELECT * FROM meal_plan_entries WHERE user_id = ? AND day = ?')
     .all(req.userId, planDay)

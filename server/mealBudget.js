@@ -9,19 +9,6 @@
 export const MAIN_MEAL_KEYS = ['breakfast', 'lunch', 'dinner'];
 
 const FIBER_PER_DAY_G = 30;
-
-/**
- * Les repas d'un jour donné. Un jour sans activité n'a pas d'en-cas : il disparaît du journal et
- * sa part est redistribuée aux trois repas principaux, au prorata de leur propre part. Il suffit
- * d'ajouter une activité au jour pour que l'en-cas revienne.
- */
-export function mealsForDay(meals, hasActivity) {
-  if (hasActivity) return meals;
-  const main = meals.filter((m) => MAIN_MEAL_KEYS.includes(m.key));
-  const total = main.reduce((s, m) => s + (Number(m.share) || 0), 0);
-  if (!(total > 0)) return main.map((m) => ({ ...m, share: 1 / main.length }));
-  return main.map((m) => ({ ...m, share: (Number(m.share) || 0) / total }));
-}
 const scale = (m, f) => ({ protein: m.protein * f, carbs: m.carbs * f, fat: m.fat * f });
 
 /**
