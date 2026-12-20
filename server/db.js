@@ -718,6 +718,14 @@ addColumnIfMissing('activity_plan', 'label', 'label TEXT');
 // type+duration alone was wrong, since unrelated recurring plans can share the same type/duration.
 addColumnIfMissing('activity_plan', 'group_id', 'group_id TEXT');
 addColumnIfMissing('activity_logs', 'plan_group_id', 'plan_group_id TEXT');
+// L'entraînement enregistré dont une séance de force est partie. Les changements faits aux
+// exercices de la séance (renommer, ajouter, supprimer, modifier) y sont recopiés, pour que la
+// prochaine séance tirée du même entraînement les retrouve.
+addColumnIfMissing('activity_logs', 'template_id', 'template_id INTEGER');
+// Une séance de force créée sans entraînement enregistré en crée un à son premier exercice (voir
+// syncTemplateFromActivity). Marqué à la création pour que les anciennes séances, modifiées plus
+// tard, ne fabriquent pas d'entraînements en double.
+addColumnIfMissing('activity_logs', 'auto_template', 'auto_template INTEGER NOT NULL DEFAULT 0');
 
 // The supplements table went through a few shapes while the feature was being built (a dose
 // column, weekday scheduling), and CREATE TABLE IF NOT EXISTS leaves an existing one untouched —

@@ -606,6 +606,10 @@ export default function AddActivityModal({ activityTypes, date, onClose, onAdded
         distance_m: byDistance ? distance : null,
         kcal: estimatedKcal,
         label: label.trim() || undefined,
+        // Les changements d'exercices faits ensuite dans la séance sont recopiés dans cet entraînement.
+        template_id: selectedTemplate?.id,
+        // Une séance de force faite sans entraînement enregistré en devient un.
+        save_as_template: kind === 'force' && !selectedTemplate,
       });
       const exercisesToAdd = [...(selectedTemplate?.exercises || []), ...manualExercises];
       if (exercisesToAdd.length > 0) await api.addActivityExercisesBulk(created.id, exercisesToAdd);

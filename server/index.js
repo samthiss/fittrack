@@ -967,7 +967,7 @@ app.get('/api/activities', (req, res) => {
 });
 
 app.post('/api/activities', (req, res) => {
-  const { date, type, duration_minutes, distance_m, kcal, label, protocol, recurringGroupId } = req.body;
+  const { date, type, duration_minutes, distance_m, kcal, label, protocol, recurringGroupId, template_id, save_as_template } = req.body;
   // A distance is enough on its own: the duration follows from the type's pace. Sending both is
   // also fine, and then the duration sent wins — it is the measured one.
   const distance = distance_m !== undefined && distance_m !== null ? Number(distance_m) : null;
@@ -981,13 +981,18 @@ app.post('/api/activities', (req, res) => {
   const finalKcal =
     kcal !== undefined && kcal !== null ? Number(kcal) : netKcalFor(req.userId, type, minutes);
   const finalLabel = label && label.trim() ? label.trim() : null;
+  // Seulement un entraînement de cet utilisateur : l'id vient du client.
+  const templateId =
+    template_id != null && db.prepare('SELECT 1 FROM workout_templates WHERE id = ? AND user_id = ?').get(template_id, req.userId)
+      ? Number(template_id)
+      : null;
 
   const result = db
     .prepare(
-      `INSERT INTO activity_logs (user_id, date, type, duration_minutes, distance_m, kcal, label, protocol, plan_group_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO activity_logs (user_id, date, type, duration_minutes, distance_m, kcal, label, protocol, plan_group_id, template_id, auto_template)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(req.userId, finalDate, type, minutes, distance, finalKcal, finalLabel, protocol || null, recurringGroupId || null);
+    .run(req.userId, finalDate, type, minutes, distance, finalKcal, finalLabel, protocol || null, recurringGroupId || null, templateId, !templateId && save_as_template ? 1 : 0);
 
   const log = db.prepare('SELECT * FROM activity_logs WHERE id = ? AND user_id = ?').get(result.lastInsertRowid, req.userId);
   res.status(201).json(log);
@@ -1143,12 +1148,44 @@ function nextExerciseOrder(userId, activityId) {
   return maxOrder + 1;
 }
 
+// Une séance partie d'un entraînement enregistré lui renvoie sa liste d'exercices après chaque
+// changement : renommer un exercice dans la séance, en ajouter ou en retirer, modifie aussi
+// l'entraînement. Sans ça, supprimer la séance et la refaire depuis l'entraînement ramenait les
+// anciens noms. Une séance vidée de tous ses exercices laisse l'entraînement tel quel.
+// Une séance créée sans entraînement (auto_template) en crée un à son premier exercice, sous son
+// nom, ou « Séance du JJ/MM » sans nom : la supprimer ne fait plus perdre ses exercices.
+function syncTemplateFromActivity(userId, activityId) {
+  const activity = db.prepare('SELECT * FROM activity_logs WHERE id = ? AND user_id = ?').get(activityId, userId);
+  if (!activity || (!activity.template_id && !activity.auto_template)) return;
+  const exercises = db
+    .prepare('SELECT * FROM activity_exercises WHERE activity_log_id = ? AND user_id = ? ORDER BY order_index, id')
+    .all(activityId, userId)
+    .map(serializeExercise);
+  if (exercises.length === 0) return;
+  if (!activity.template_id) {
+    const [, m, d] = activity.date.split('-');
+    const name = activity.label || `Séance du ${d}/${m}`;
+    const created = db
+      .prepare('INSERT INTO workout_templates (user_id, name, exercises) VALUES (?, ?, ?)')
+      .run(userId, name, JSON.stringify(cleanTemplateExercises(exercises)));
+    db.prepare('UPDATE activity_logs SET template_id = ? WHERE id = ? AND user_id = ?').run(created.lastInsertRowid, activityId, userId);
+    return;
+  }
+  db.prepare('UPDATE workout_templates SET exercises = ? WHERE id = ? AND user_id = ?').run(
+    JSON.stringify(cleanTemplateExercises(exercises)),
+    activity.template_id,
+    userId
+  );
+}
+
 app.post('/api/activities/:id/exercises', (req, res) => {
   if (!req.body.name) return res.status(400).json({ error: 'name requis' });
   const activity = db.prepare('SELECT id FROM activity_logs WHERE id = ? AND user_id = ?').get(req.params.id, req.userId);
   if (!activity) return res.status(404).json({ error: 'Activité introuvable' });
 
-  res.status(201).json(insertActivityExercise(req.userId, req.params.id, req.body, nextExerciseOrder(req.userId, req.params.id)));
+  const created = insertActivityExercise(req.userId, req.params.id, req.body, nextExerciseOrder(req.userId, req.params.id));
+  syncTemplateFromActivity(req.userId, req.params.id);
+  res.status(201).json(created);
 });
 
 // Starting a workout from a saved template adds every one of its exercises at once. One request
@@ -1164,7 +1201,9 @@ app.post('/api/activities/:id/exercises/bulk', (req, res) => {
 
   const insertAll = db.transaction(() => {
     let order = nextExerciseOrder(req.userId, req.params.id);
-    return exercises.map((ex) => insertActivityExercise(req.userId, req.params.id, ex, order++));
+    const created = exercises.map((ex) => insertActivityExercise(req.userId, req.params.id, ex, order++));
+    syncTemplateFromActivity(req.userId, req.params.id);
+    return created;
   });
   res.status(201).json(insertAll());
 });
@@ -1194,12 +1233,15 @@ app.put('/api/exercises/:id', (req, res) => {
     req.params.id,
     req.userId
   );
+  syncTemplateFromActivity(req.userId, existing.activity_log_id);
   res.json(serializeExercise(db.prepare('SELECT * FROM activity_exercises WHERE id = ?').get(req.params.id)));
 });
 
 app.delete('/api/exercises/:id', (req, res) => {
+  const existing = db.prepare('SELECT activity_log_id FROM activity_exercises WHERE id = ? AND user_id = ?').get(req.params.id, req.userId);
   db.prepare('DELETE FROM exercise_sets WHERE activity_exercise_id = ? AND user_id = ?').run(req.params.id, req.userId);
   db.prepare('DELETE FROM activity_exercises WHERE id = ? AND user_id = ?').run(req.params.id, req.userId);
+  if (existing) syncTemplateFromActivity(req.userId, existing.activity_log_id);
   res.status(204).end();
 });
 
