@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import Icon from './Icon';
+import ExerciseMoveBox, { moveItem } from './ExerciseMoveBox';
 import ExercisePicker from './ExercisePicker';
 import MuscleGroupPicker from './MuscleGroupPicker';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -104,9 +105,7 @@ export default function WorkoutTemplateEditor({ template, onClose, onSaved, onDe
           <div className="entry-list">
             {exercises.map((ex, i) => (
               <div className="entry-card" key={i}>
-                <span className="meal-icon-box">
-                  <b style={{ fontSize: 14, fontWeight: 700 }}>{i + 1}</b>
-                </span>
+                <ExerciseMoveBox index={i} count={exercises.length} onMove={(from, to) => setExercises((list) => moveItem(list, from, to))} />
                 <div className="entry-card-body" style={{ cursor: 'default' }}>
                   {ex.muscle_group && <div className="entry-card-sub" style={{ marginTop: 0, marginBottom: 2 }}>{ex.muscle_group}</div>}
                   <div className="entry-card-name">{ex.name}</div>

@@ -37,6 +37,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { api } from '../api';
 import Icon from './Icon';
 import WorkoutTemplateEditor from './WorkoutTemplateEditor';
+import ExerciseMoveBox, { moveItem } from './ExerciseMoveBox';
 import ExercisePicker from './ExercisePicker';
 import MuscleGroupPicker from './MuscleGroupPicker';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -808,9 +809,11 @@ export default function AddActivityModal({ activityTypes, date, onClose, onAdded
               <div className="entry-list">
                 {manualExercises.map((ex, i) => (
                   <div className="entry-card" key={i}>
-                    <span className="meal-icon-box">
-                      <b style={{ fontSize: 14, fontWeight: 700 }}>{i + 1}</b>
-                    </span>
+                    <ExerciseMoveBox
+                      index={i}
+                      count={manualExercises.length}
+                      onMove={(from, to) => setManualExercises((list) => moveItem(list, from, to))}
+                    />
                     <div className="entry-card-body" style={{ cursor: 'default' }}>
                       {ex.muscle_group && <div className="entry-card-sub" style={{ marginTop: 0, marginBottom: 2 }}>{ex.muscle_group}</div>}
                       <div className="entry-card-name">{ex.name}</div>

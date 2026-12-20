@@ -156,6 +156,8 @@ export const api = {
     request('/food-log/recipe-group', { method: 'DELETE', body: JSON.stringify(data) }),
   // Batch forms of addActivityExercise / deleteMealPlanEntry — see their routes for why callers
   // shouldn't loop over the single-item ones.
+  reorderActivityExercises: (activityId, ids) =>
+    request(`/activities/${activityId}/exercises/order`, { method: 'PUT', body: JSON.stringify({ ids }) }),
   addActivityExercisesBulk: (activityId, exercises) =>
     request(`/activities/${activityId}/exercises/bulk`, { method: 'POST', body: JSON.stringify({ exercises }) }),
   deleteMealPlanEntries: (ids) =>

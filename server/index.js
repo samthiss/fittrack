@@ -1208,6 +1208,21 @@ app.post('/api/activities/:id/exercises/bulk', (req, res) => {
   res.status(201).json(insertAll());
 });
 
+// L'ordre des exercices d'une séance, tel que la liste le montre après un déplacement : ids dans
+// le nouvel ordre. Recopié dans l'entraînement enregistré comme tout autre changement.
+app.put('/api/activities/:id/exercises/order', (req, res) => {
+  const { ids } = req.body;
+  if (!Array.isArray(ids)) return res.status(400).json({ error: 'ids requis' });
+  const activity = db.prepare('SELECT id FROM activity_logs WHERE id = ? AND user_id = ?').get(req.params.id, req.userId);
+  if (!activity) return res.status(404).json({ error: 'Activité introuvable' });
+  const setOrder = db.prepare('UPDATE activity_exercises SET order_index = ? WHERE id = ? AND activity_log_id = ? AND user_id = ?');
+  db.transaction(() => {
+    ids.forEach((id, i) => setOrder.run(i, id, req.params.id, req.userId));
+    syncTemplateFromActivity(req.userId, req.params.id);
+  })();
+  res.status(204).end();
+});
+
 app.put('/api/exercises/:id', (req, res) => {
   const existing = db.prepare('SELECT * FROM activity_exercises WHERE id = ? AND user_id = ?').get(req.params.id, req.userId);
   if (!existing) return res.status(404).json({ error: 'Exercice introuvable' });

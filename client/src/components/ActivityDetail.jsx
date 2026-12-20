@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../api';
 import Icon from './Icon';
+import ExerciseMoveBox, { moveItem } from './ExerciseMoveBox';
 import ExercisePicker from './ExercisePicker';
 import ExerciseHistory from './ExerciseHistory';
 import MuscleGroupPicker from './MuscleGroupPicker';
@@ -146,6 +147,18 @@ export default function ActivityDetail({
       await refresh({ force: true });
     } finally {
       setSaving(false);
+    }
+  }
+
+  // Déplacé tout de suite à l'écran, puis enregistré ; relu du serveur si l'envoi échoue.
+  async function handleMoveExercise(from, to) {
+    const next = moveItem(exercises, from, to);
+    if (next === exercises) return;
+    setExercises(next);
+    try {
+      await api.reorderActivityExercises(activity.id, next.map((ex) => ex.id));
+    } finally {
+      await refresh({ force: true });
     }
   }
 
@@ -339,9 +352,7 @@ export default function ActivityDetail({
             <div className="entry-list" style={{ marginTop: 8 }}>
               {exercises.map((ex, i) => (
                 <div className="entry-card" key={ex.id}>
-                  <span className="meal-icon-box">
-                    <b style={{ fontSize: 14, fontWeight: 700 }}>{i + 1}</b>
-                  </span>
+                  <ExerciseMoveBox index={i} count={exercises.length} onMove={handleMoveExercise} />
                   <div className="entry-card-body" style={{ cursor: 'default' }}>
                     {ex.muscle_group && <div className="entry-card-sub" style={{ marginTop: 0, marginBottom: 2 }}>{ex.muscle_group}</div>}
                     <div className="entry-card-name">{ex.name}</div>
